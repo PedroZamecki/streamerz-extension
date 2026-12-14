@@ -25,7 +25,7 @@ function line(element, text) {
 }
 
 function localize() {
-  document.documentElement.lang = ext.i18n.getUILanguage();
+  document.documentElement.lang = ext.i18n.getUILanguage?.() || "en";
   for (const element of document.querySelectorAll("[data-i18n]")) element.textContent = t({ key: element.dataset.i18n });
   for (const element of document.querySelectorAll("[data-i18n-title]")) {
     const label = t({ key: element.dataset.i18nTitle });
@@ -56,7 +56,17 @@ function clearDesktop() {
 
 function renderDesktop() {
   if (lost) return clearDesktop();
-  if (!snapshot) return;
+  if (!snapshot) {
+    const checking = t({ key: "status_checking", args: [] });
+    setText($("endpoint"), checking);
+    setText($("pairing"), checking);
+    setText($("heartbeat"), checking);
+    $("endpoint-details").hidden = true;
+    $("reconnect").disabled = true;
+    $("edit-port").disabled = true;
+    return;
+  }
+  $("edit-port").disabled = false;
   const view = model.desktop(snapshot);
   setText($("endpoint"), view.endpoint ?? t({ key: "heartbeat_unavailable", args: [] }));
   setText($("endpoint-url"), view.endpointUrl ?? "");
@@ -125,7 +135,7 @@ function renderEvents() {
   const key = JSON.stringify(events);
   if (key === shownEvents) return;
   shownEvents = key;
-  const format = new Intl.DateTimeFormat(ext.i18n.getUILanguage(), { timeStyle: "medium" });
+  const format = new Intl.DateTimeFormat(ext.i18n.getUILanguage?.() || "en", { timeStyle: "medium" });
   $("events").replaceChildren(...events.map(event => {
     const row = $("event-row").content.firstElementChild.cloneNode(true);
     row.querySelector("use").setAttribute("href", "#i-" + eventIcon(event.code));
