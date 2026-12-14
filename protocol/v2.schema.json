@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/PedroZamecki/streamerz-extension/protocol/v2.schema.json",
+  "title": "Streamerz TikTok bridge protocol 2",
+  "description": "JSON text frames over ws://<loopback>:<port>/streamerz/tiktok. The extension speaks first with hello. Telemetry messages (marked optional) are sent only between sides that both announced them, so an older side keeps working: the extension announces \"telemetry\" in hello.features, and Streamerz announces it in hello_ack.features. A desktop without them sends only requests and ignores ping.",
+  "anyOf": [
+    { "$ref": "#/$defs/toDesktop" },
+    { "$ref": "#/$defs/toExtension" }
+  ],
+  "$defs": {
+    "protocol": { "type": "integer", "minimum": 1 },
+    "count": { "type": "integer", "minimum": 0 },
+    "handle": { "type": "string", "pattern": "^[A-Za-z0-9._]{1,64}$" },
+    "requestId": { "type": "integer", "minimum": 0 },
+    "features": { "type": "array", "items": { "type": "string" } },
+
+    "toDesktop": {
+      "anyOf": [
+        { "$ref": "#/$defs/hello" },
+        { "$ref": "#/$defs/ping" },
+        { "$ref": "#/$defs/sessionChanged" },
+        { "$ref": "#/$defs/relayFrame" },
+        { "$ref": "#/$defs/relayClosed" },
+        { "$ref": "#/$defs/response" }
+      ]
+    },
+    "toExtension": {
+      "anyOf": [
+        { "$ref": "#/$defs/helloAck" },
+        { "$ref": "#/$defs/helloRefused" },
+        { "$ref": "#/$defs/pong" },
+        { "$ref": "#/$defs/desktopState" },
+        { "$ref": "#/$defs/request" },
+        { "$ref": "#/$defs/relaySend" },
+        { "$ref": "#/$defs/relayClose" }
+      ]
+    },
+
+    "hello": {
+      "type": "object",
+      "required": ["op", "token", "protocol", "version", "features"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "hello" },
+        "token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "protocol": { "const": 2 },
+        "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$" },
+        "features": { "$ref": "#/$defs/features" }
+      }
+    },
+    "helloAck": {
+      "description": "Optional. Acceptance of the hello. Without it the first request with an id means the same.",
+      "type": "object",
+      "required": ["op", "protocol", "minimum", "maximum", "features"],
+      "properties": {
+        "op": { "const": "hello_ack" },
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "minimum": { "$ref": "#/$defs/protocol" },
+        "maximum": { "$ref": "#/$defs/protocol" },
+        "features": { "$ref": "#/$defs/features" }
+      }
+    },
+    "helloRefused": {
+      "description": "Optional. Sent before closing. Never echoes the token or anything else the extension sent.",
+      "type": "object",
+      "required": ["op", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "hello_refused" },
+        "reason": { "enum": ["protocol", "pairing"] },
+        "minimum": { "$ref": "#/$defs/protocol" },
+        "maximum": { "$ref": "#/$defs/protocol" }
+      }
+    },
+    "ping": {
+      "description": "Every 20 seconds. seq only when hello_ack announced telemetry.",
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": { "op": { "const": "ping" }, "seq": { "$ref": "#/$defs/count" } }
+    },
+    "pong": {
+      "description": "Optional. Answers the ping with the same seq.",
+      "type": "object",
+      "required": ["op", "seq"],
+      "additionalProperties": false,
+      "properties": { "op": { "const": "pong" }, "seq": { "$ref": "#/$defs/count" } }
+    },
+    "desktopState": {
+      "description": "Optional. A field that is absent leaves what the extension knows; null means none.",
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "desktop_state" },
+        "room": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "object", "required": ["handle"], "additionalProperties": false, "properties": { "handle": { "$ref": "#/$defs/handle" } } }
+          ]
+        },
+        "queue": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "depth": { "$ref": "#/$defs/count" },
+                "limit": { "anyOf": [{ "type": "null" }, { "type": "integer", "minimum": 1 }] },
+                "state": { "enum": ["ready", "paced", "limited", "full", "unavailable"] },
+                "nextSendAt": { "anyOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }] }
+              }
+            }
+          ]
+        },
+        "moderation": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "object", "required": ["twitch", "youtube"], "additionalProperties": false, "properties": { "twitch": { "$ref": "#/$defs/count" }, "youtube": { "$ref": "#/$defs/count" } } }
+          ]
+        }
+      }
+    },
+    "request": {
+      "description": "From Streamerz. Answered by a response with the same id.",
+      "type": "object",
+      "required": ["id", "op"],
+      "properties": {
+        "id": { "$ref": "#/$defs/requestId" },
+        "op": { "enum": ["page", "fetch", "search", "relay_open", "relay_close", "close", "login", "session", "moderation_handoff"] },
+        "url": { "type": "string" },
+        "init": { "type": "object" },
+        "query": { "type": "string" },
+        "channel": { "type": "string" },
+        "user": { "type": "string" },
+        "target": { "enum": ["live", "user_profile"] },
+        "reset": { "type": "boolean" }
+      }
+    },
+    "response": {
+      "description": "The fields depend on the request: params, status and body, cookie, ok, reused, target, url, or error and code.",
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/requestId" },
+        "error": { "type": "string" },
+        "code": { "type": "string" },
+        "params": { "type": "object" },
+        "status": { "type": "integer" },
+        "body": { "type": "string" },
+        "cookie": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "reused": { "type": "boolean" },
+        "target": { "enum": ["live", "user_profile"] },
+        "url": { "type": "string" }
+      }
+    },
+    "relaySend": {
+      "type": "object",
+      "required": ["op", "data"],
+      "properties": { "op": { "const": "relay_send" }, "data": { "type": "string" } }
+    },
+    "relayClose": {
+      "type": "object",
+      "required": ["op"],
+      "properties": { "op": { "const": "relay_close" }, "reset": { "type": "boolean" } }
+    },
+    "relayFrame": {
+      "type": "object",
+      "required": ["op", "data"],
+      "additionalProperties": false,
+      "properties": { "op": { "const": "relay_frame" }, "data": { "type": "string" } }
+    },
+    "relayClosed": {
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": { "op": { "const": "relay_closed" }, "reason": { "type": "string" } }
+    },
+    "sessionChanged": {
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": { "op": { "const": "session_changed" } }
+    }
+  }
+}

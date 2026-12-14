@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Streamerz Bridge</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <!-- icons -->
+
+  <header class="header">
+    <img class="logo" src="logo.svg" alt="" width="24" height="24">
+    <h1>Streamerz Bridge</h1>
+    <span class="pill" id="version"></span>
+    <p class="status" id="status" data-state="checking" role="status">
+      <span class="dot" aria-hidden="true"></span>
+      <svg class="icon" aria-hidden="true"><use id="status-icon" href="#i-loader-circle"></use></svg>
+      <span id="status-text" data-i18n="status_checking">Checking status</span>
+    </p>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="desktop-heading">
+      <h2 id="desktop-heading"><svg class="icon" aria-hidden="true"><use href="#i-monitor"></use></svg><span data-i18n="desktop_heading">Desktop</span></h2>
+      <div class="line">
+        <span class="quiet" data-i18n="desktop_endpoint">Endpoint</span>
+        <code id="endpoint"></code>
+        <button type="button" class="icon-button" id="edit-port" data-i18n-title="port_edit" aria-expanded="false" aria-controls="port-form">
+          <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg>
+        </button>
+      </div>
+      <details class="full" id="endpoint-details">
+        <summary data-i18n="desktop_fullAddress">Full address</summary>
+        <code class="selectable" id="endpoint-url"></code>
+      </details>
+      <form id="port-form" novalidate hidden>
+        <label for="port-input" data-i18n="port_label">Port</label>
+        <input id="port-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" aria-describedby="port-error">
+        <button type="submit" class="button" data-i18n="port_apply">Apply</button>
+        <button type="button" class="button" id="port-cancel" data-i18n="port_cancel">Cancel</button>
+        <p class="error" id="port-error" hidden data-i18n="port_invalid">Enter a port from 1 to 65535.</p>
+      </form>
+      <dl>
+        <dt data-i18n="desktop_pairing">Pairing</dt>
+        <dd id="pairing"></dd>
+        <dt data-i18n="desktop_heartbeat">Last heartbeat</dt>
+        <dd class="numbers" id="heartbeat"></dd>
+      </dl>
+      <div id="mismatch" hidden>
+        <p class="attention" id="mismatch-update"></p>
+        <p class="quiet" id="mismatch-range"></p>
+      </div>
+      <p class="hint" id="guidance" hidden></p>
+      <div class="actions">
+        <button type="button" class="button" id="reconnect">
+          <svg class="icon" aria-hidden="true"><use href="#i-refresh-cw"></use></svg><span data-i18n="desktop_reconnect">Reconnect</span>
+        </button>
+        <button type="button" class="button" id="repair" aria-expanded="false" aria-controls="repair-help">
+          <svg class="icon" aria-hidden="true"><use href="#i-link-2"></use></svg><span data-i18n="desktop_repair">Re-pair</span>
+        </button>
+      </div>
+      <p class="hint" id="repair-help" hidden data-i18n="pairing_instructions"></p>
+    </section>
+
+    <section class="card" aria-labelledby="tiktok-heading">
+      <h2 id="tiktok-heading"><svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg><span data-i18n="tiktok_heading">TikTok LIVE</span></h2>
+      <p class="state" id="account-status" data-state="unknown">
+        <svg class="icon" aria-hidden="true"><use id="account-icon" href="#i-loader-circle"></use></svg>
+        <span id="account-text"></span>
+      </p>
+      <p id="account-handle" hidden></p>
+      <p id="account-room" hidden></p>
+      <p class="quiet" id="account-reason" hidden></p>
+      <div id="capacity" hidden>
+        <p class="numbers" id="queue-line"></p>
+        <meter id="queue-meter" min="0" max="1" value="0" aria-labelledby="queue-line"></meter>
+        <p class="quiet" id="queue-state"></p>
+      </div>
+      <div class="actions">
+        <button type="button" class="button" id="login" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-log-in"></use></svg><span data-i18n="account_login">Log in</span>
+        </button>
+        <button type="button" class="button" id="retry" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-rotate-ccw"></use></svg><span data-i18n="account_retry">Retry</span>
+        </button>
+      </div>
+      <button type="button" class="button wide" id="open-live">
+        <svg class="icon" aria-hidden="true"><use href="#i-external-link"></use></svg><span data-i18n="tiktok_open">Open TikTok LIVE</span>
+      </button>
+    </section>
+
+    <section class="card" id="moderation" aria-labelledby="moderation-heading" hidden>
+      <div class="line">
+        <h2 id="moderation-heading"><svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg><span data-i18n="moderation_heading">Moderation bridge</span></h2>
+        <input type="checkbox" role="switch" id="moderation-switch" aria-labelledby="moderation-heading" aria-describedby="moderation-hint">
+      </div>
+      <p class="hint" id="moderation-hint"></p>
+      <div id="moderation-counts">
+        <p class="numbers" id="moderation-twitch"></p>
+        <p class="numbers" id="moderation-youtube"></p>
+        <p class="quiet" id="moderation-connecting" hidden></p>
+      </div>
+      <div class="actions">
+        <button type="button" class="button" id="attach" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-plug"></use></svg><span data-i18n="moderation_attach">Attach this tab</span>
+        </button>
+        <button type="button" class="button" id="detach" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-unplug"></use></svg><span data-i18n="moderation_detach">Detach this tab</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <details class="card" id="diagnostics">
+      <summary>
+        <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+        <span data-i18n="diagnostics_heading">Diagnostics</span>
+        <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+      </summary>
+      <div class="stack">
+        <p class="quiet" id="no-events" data-i18n="diagnostics_empty">No recent events</p>
+        <ul class="events" id="events"></ul>
+        <button type="button" class="button" id="copy">
+          <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span data-i18n="diagnostics_copy">Copy diagnostics</span>
+        </button>
+        <p class="quiet" id="copy-status" role="status"></p>
+        <textarea id="report" rows="8" readonly hidden data-i18n-label="diagnostics_report"></textarea>
+      </div>
+    </details>
+  </footer>
+
+  <p class="visually-hidden" id="announce" role="status"></p>
+
+  <template id="event-row">
+    <li>
+      <svg class="icon" aria-hidden="true"><use></use></svg>
+      <time class="numbers"></time>
+      <span class="component"></span>
+      <span class="phrase"></span>
+    </li>
+  </template>
+</body>
+</html>

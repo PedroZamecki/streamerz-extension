@@ -1,0 +1,7 @@
+dist/
+node_modules/
+.cache/
+config.json
+*.pem
+*.xpi
+.env

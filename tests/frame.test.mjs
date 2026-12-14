@@ -1,0 +1,133 @@
+// The classic scripts that run in TikTok's page and in the offscreen document.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
+
+function frame({ pathname, hash = "", search = "", storage = new Map(), referrer = "" }) {
+  const messages = [], replaced = [];
+  const parent = { postMessage(m, origin) { messages.push({ m, origin }); } };
+  const sessionStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
+  const history = { state: null, replaceState(_, __, url) { replaced.push(url); } };
+  vm.runInNewContext(readFileSync(new URL("../src/tiktok/frame.js", import.meta.url), "utf8"), {
+    window: { parent, addEventListener() {}, fetch() {} }, parent, location: { pathname, hash, search }, document: { referrer },
+    sessionStorage, history, URL, URLSearchParams, performance: { setResourceTimingBufferSize() {}, getEntriesByType: () => [] },
+    setTimeout() {}, Function,
+  });
+  return { messages, replaced, storage };
+}
+
+test("login redirects report sign-in immediately, without an idle loading loop", () => {
+  const { messages } = frame({ pathname: "/login" });
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].origin, "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc");
+  assert.equal(messages[0].m.ready, true);
+  assert.match(messages[0].m.error, /Log in/);
+});
+
+test("Firefox's frame answers its own moz-extension page after TikTok's login redirect", () => {
+  // Firefox sends no referrer from an extension: the background page names itself in the address.
+  const parent = "moz-extension://9f64fc19-5a5d-4538-8b47-4acd59127c5a";
+  const first = frame({ pathname: "/live/history/center", hash: "#streamerz-parent=" + encodeURIComponent(parent) });
+  // The address loses it before TikTok's scripts run, so TikTok never sees it.
+  assert.deepEqual(first.replaced, ["/live/history/center"]);
+  const login = frame({ pathname: "/login", referrer: "https://www.tiktok.com/live/history/center", storage: first.storage });
+  assert.equal(login.messages[0].origin, parent);
+  // Only an extension's origin is ever taken.
+  const forged = frame({ pathname: "/login", hash: "#streamerz-parent=https%3A%2F%2Fevil.example" });
+  assert.equal(forged.messages[0].origin, "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc");
+});
+
+
+test("offscreen.js ignores null runtime messages", () => {
+  let onMsg;
+  const frameEl = { contentWindow: null };
+  const ctx = vm.createContext({
+    document: { createElement: () => frameEl, body: { append() {} } },
+    window: { addEventListener() {} },
+    chrome: { runtime: { id: "ext", onMessage: { addListener(f) { onMsg = f; } } } },
+    setTimeout, clearTimeout,
+  });
+  vm.runInContext(readFileSync(new URL("../src/tiktok/offscreen.js", import.meta.url), "utf8"), ctx);
+  assert.equal(onMsg(null, { id: "ext" }, () => {}), undefined);
+});
+
+test("frame.js survives malformed rehydration JSON on search and rejects non-extension origins", async () => {
+  const messages = [];
+  const listeners = [];
+  const fetched = [];
+  const parent = { postMessage(m, origin) { messages.push({ m, origin }); } };
+  const windowObj = {
+    parent,
+    byted_acrawler: {},
+    addEventListener(type, fn) { if (type === "message") listeners.push(fn); },
+    fetch: async url => { fetched.push(url); return { status: 200, text: async () => '{"status_code":0}' }; },
+  };
+  vm.runInNewContext(readFileSync(new URL("../src/tiktok/frame.js", import.meta.url), "utf8"), {
+    window: windowObj,
+    fetch: windowObj.fetch,
+    parent,
+    location: { pathname: "/live/history/center", hash: "", search: "" },
+    document: {
+      referrer: "",
+      cookie: "",
+      getElementById: () => ({ textContent: "{corrupt json" }),
+    },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    history: { state: null, replaceState() {} },
+    URL, URLSearchParams,
+    performance: {
+      setResourceTimingBufferSize() {},
+      getEntriesByType: () => [{ name: "https://webcast.tiktok.com/webcast/room/?device_id=42&aid=1988" }],
+    },
+    setTimeout() {}, Function,
+  });
+
+  // Forged origin with chrome-extension:// prefix but invalid characters must be rejected.
+  await listeners[0]({ source: parent, origin: "chrome-extension://bad.origin/evil", data: { streamerz: true, id: 1, request: { op: "page" } } });
+  assert.equal(messages.some(m => m.m.id === 1), false);
+
+  // Search succeeds even when rehydration JSON is malformed.
+  await listeners[0]({
+    source: parent,
+    origin: "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc",
+    data: { streamerz: true, id: 2, request: { op: "search", query: "creator" } },
+  });
+  const reply = messages.find(m => m.m.id === 2);
+  assert.equal(reply.m.result.status, 200);
+  assert.match(fetched[0], /keyword=creator/);
+});
+
+test("frame.js relays only a TikTok socket, and passes its frames and its end to the extension", async () => {
+  const messages = [], listeners = [], sockets = [];
+  const parent = { postMessage(m) { messages.push(m); } };
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { this.url = url; this.readyState = 1; this.sent = []; sockets.push(this); }
+    send(d) { this.sent.push(d); }
+    close() { this.closed = true; }
+  }
+  const windowObj = { parent, byted_acrawler: {}, addEventListener(type, fn) { if (type === "message") listeners.push(fn); }, fetch() {} };
+  vm.runInNewContext(readFileSync(new URL("../src/tiktok/frame.js", import.meta.url), "utf8"), {
+    window: windowObj, parent, WebSocket: Socket, ArrayBuffer, Uint8Array, String, btoa, atob,
+    location: { pathname: "/live/history/center", hash: "", search: "" }, document: { referrer: "", cookie: "" },
+    sessionStorage: { getItem: () => null, setItem() {} }, history: { state: null, replaceState() {} }, URL, URLSearchParams,
+    performance: { setResourceTimingBufferSize() {}, getEntriesByType: () => [] },
+    setTimeout() { return 0; }, clearTimeout() {}, Function,
+  });
+  const ask = (id, request) => listeners[0]({ source: parent, origin: "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc", data: { streamerz: true, id, request } });
+  await ask(1, { op: "relay_open", url: "wss://evil.example/ws" });
+  assert.match(messages.find(m => m.id === 1).result.error, /unsupported/);
+  assert.equal(sockets.length, 0);
+
+  const opening = ask(2, { op: "relay_open", url: "wss://webcast-ws.tiktok.com/webcast/im/ws_proxy/?room_id=1" });
+  sockets[0].onopen();
+  await opening;
+  assert.deepEqual(JSON.parse(JSON.stringify(messages.find(m => m.id === 2).result)), { ok: true });
+  sockets[0].onmessage({ data: new Uint8Array([0, 255, 10]).buffer });
+  assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).push)), { op: "relay_frame", data: "AP8K" });
+  await ask(3, { op: "relay_send", data: "AQI=" });
+  assert.deepEqual([...sockets[0].sent[0]], [1, 2]);
+  sockets[0].onclose({ code: 1006 });
+  assert.equal(messages.at(-1).push.op, "relay_closed");
+});

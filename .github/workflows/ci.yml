@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # No npm install: there are no dependencies.
+      - name: Lint, build and test
+        run: npm run check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamerz-extension
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/manifest-checksums.json
