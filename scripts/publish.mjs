@@ -1,9 +1,11 @@
 // Publishes the TikTok extension to the Chrome Web Store, Edge Add-ons and Mozilla AMO, and puts the
 // ZIPs and the signed Firefox add-on on the GitHub release tiktok-extension-vX.Y.Z.
 //
-//   node scripts/publish.mjs [--stores all|chrome,edge,firefox] [--check] [--no-release]
+//   node scripts/publish.mjs [--stores all|chrome,edge,firefox] [--check] [--no-release] [--available] [--latest]
 //
 // --check only signs in to each store and reads the item: nothing is built or uploaded.
+// --available skips the stores whose credentials are not set instead of failing on them.
+// --latest makes the GitHub release a full release marked latest, not a pre-release.
 import { createHmac, randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
@@ -200,7 +202,7 @@ export function isSigned(data, version) {
   }
 }
 
-async function release(env, version, files) {
+async function release(env, version, files, latest) {
   const gh = (...args) => promisify(execFile)("gh", args, { env: { ...process.env, ...env } });
   const tag = `tiktok-extension-v${version}`;
   const repo = env.RELEASE_REPO || env.GITHUB_REPOSITORY;
@@ -210,7 +212,8 @@ async function release(env, version, files) {
     await gh("release", "upload", tag, ...files, "--clobber", ...where);
   } else {
     const target = !env.RELEASE_REPO && env.GITHUB_SHA ? ["--target", env.GITHUB_SHA] : [];
-    await gh("release", "create", tag, ...files, "--prerelease", "--latest=false", "--title", `TikTok extension ${version}`,
+    const kind = latest ? ["--latest"] : ["--prerelease", "--latest=false"];
+    await gh("release", "create", tag, ...files, ...kind, "--title", `TikTok extension ${version}`,
       "--notes", `Streamerz Bridge, the Streamerz TikTok extension ${version}: store packages and the signed Firefox add-on.`, ...target, ...where);
   }
   return tag;
@@ -218,10 +221,16 @@ async function release(env, version, files) {
 
 async function main(argv, env) {
   const at = argv.indexOf("--stores");
-  const selected = parseStores(at >= 0 ? argv[at + 1] : "all");
   const check = argv.includes("--check");
   const publisher = createPublisher({ env });
   const results = [];
+  let selected = parseStores(at >= 0 ? argv[at + 1] : "all");
+  if (argv.includes("--available")) {
+    for (const store of selected.filter(store => publisher.missing(store))) {
+      results.push({ store, ok: true, detail: "skipped, credentials not set" });
+    }
+    selected = selected.filter(store => !publisher.missing(store));
+  }
 
   if (check) {
     for (const store of selected) results.push(await publisher.run(store, "check"));
@@ -232,7 +241,7 @@ async function main(argv, env) {
     const zipPath = store => join(dist, `streamerz-tiktok-${store}.zip`);
     for (const store of selected) results.push(await publisher.run(store, "publish", await readFile(zipPath(store)), version));
     if (!argv.includes("--no-release")) {
-      const files = STORES.map(zipPath).concat(join(dist, "manifest-checksums.json"));
+      const files = STORES.map(zipPath).concat(join(dist, "streamerz-moderation-chrome.zip"), join(dist, "manifest-checksums.json"));
       if (results.some(r => r.store === "firefox" && r.ok)) {
         try {
           const xpi = join(dist, `streamerz-tiktok-${version}.xpi`);
@@ -243,7 +252,7 @@ async function main(argv, env) {
         }
       }
       try {
-        results.push({ store: "GitHub release", ok: true, detail: await release(env, version, files) });
+        results.push({ store: "GitHub release", ok: true, detail: await release(env, version, files, argv.includes("--latest")) });
       } catch (error) {
         results.push({ store: "GitHub release", ok: false, detail: redact(error.stderr || error.message, [env.GH_TOKEN]) });
       }

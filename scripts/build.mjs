@@ -20,7 +20,9 @@ const sha256 = data => createHash("sha256").update(data).digest("hex");
 export async function collect(root = ROOT) {
   const read = path => readFile(join(root, path));
   const readJson = async path => JSON.parse(await read(path));
-  const { version } = await readJson("package.json");
+  // The release workflow sets the version from the commits; package.json holds the first one.
+  const version = process.env.EXTENSION_VERSION || (await readJson("package.json")).version;
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`not a version: ${version}`);
   const icon = await read("src/assets/icon.png");
 
   async function locales(filter) {

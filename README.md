@@ -74,11 +74,11 @@ The desktop app keeps working with its current bundled files. To ship 1.6.0 with
 - Bundle the separate moderation extension from `dist/chromium-moderation/`, whose scripts now live in `moderation/`.
 - Download the signed Firefox add-on from the release this repository publishes (or set `RELEASE_REPO` when publishing).
 
-## Publishing
+## Releases
 
-Run the **publish** workflow by hand. It builds, uploads to the stores you choose and creates the GitHub release `tiktok-extension-vX.Y.Z` with the packages and the signed Firefox add-on. Tick *check* to only verify the credentials.
+Releases are automatic. Every push to `main` runs the **release** workflow: it reads the commits since the last `tiktok-extension-vX.Y.Z` tag (`feat` is a minor version, `fix` and `perf` a patch, `type!:` a major one; anything else releases nothing), builds that version and creates the GitHub release with the store packages, the moderation package and the checksums. Don't bump `version` in `package.json` or tag by hand: the first release uses `package.json`'s version, later ones come from the commits.
 
-Bump `version` in `package.json` first. Each store's first submission is done on its dashboard.
+The same run uploads to each store whose secrets are set; a store without them is skipped. Once Firefox is published, the release also gets the signed add-on. Run the workflow by hand to publish the last version again, or tick *check* to only verify the credentials. Each store's first submission is done on its dashboard.
 
 | Store | Secrets |
 | --- | --- |

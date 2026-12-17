@@ -1,0 +1,78 @@
+name: release
+
+# Every push to main releases a new version when its commits call for one (feat, fix, perf or a
+# breaking change): the GitHub release with the store packages, and each store whose credentials
+# are set as repository secrets. A store without credentials is skipped, never a failure.
+# Run it by hand to publish again or to check the store credentials.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      stores:
+        description: "Stores: all, or a comma-separated list of chrome, edge, firefox"
+        required: false
+        default: "all"
+        type: string
+      check:
+        description: "Only check the store credentials (upload nothing)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+# One release at a time: two runs would upload the same version twice.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # AMO signing can take a while.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Version
+        id: version
+        run: |
+          version="$(node scripts/version.mjs)"
+          if [ -z "$version" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # By hand with nothing new: publish the last release again.
+            version="$(git tag --list 'tiktok-extension-v*' --sort=-v:refname | head -n1 | sed 's/^tiktok-extension-v//')"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -z "$version" ]; then echo "Nothing to release: no feat, fix or perf commit since the last version." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Lint, build and test
+        if: steps.version.outputs.version != ''
+        env:
+          EXTENSION_VERSION: ${{ steps.version.outputs.version }}
+        run: npm run check
+      - name: Publish
+        if: steps.version.outputs.version != ''
+        env:
+          EXTENSION_VERSION: ${{ steps.version.outputs.version }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+          INPUT_STORES: ${{ inputs.stores || 'all' }}
+          INPUT_CHECK: ${{ inputs.check || false }}
+        run: |
+          args=(--stores "$INPUT_STORES" --available --latest)
+          if [ "$INPUT_CHECK" = "true" ]; then args+=(--check); fi
+          node scripts/publish.mjs "${args[@]}"
