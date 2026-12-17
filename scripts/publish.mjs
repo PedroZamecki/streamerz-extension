@@ -227,7 +227,7 @@ async function main(argv, env) {
   let selected = parseStores(at >= 0 ? argv[at + 1] : "all");
   if (argv.includes("--available")) {
     for (const store of selected.filter(store => publisher.missing(store))) {
-      results.push({ store, ok: true, detail: "skipped, credentials not set" });
+      results.push({ store, ok: true, skipped: true, detail: "skipped, credentials not set" });
     }
     selected = selected.filter(store => !publisher.missing(store));
   }
@@ -242,7 +242,7 @@ async function main(argv, env) {
     for (const store of selected) results.push(await publisher.run(store, "publish", await readFile(zipPath(store)), version));
     if (!argv.includes("--no-release")) {
       const files = STORES.map(zipPath).concat(join(dist, "streamerz-moderation-chrome.zip"), join(dist, "manifest-checksums.json"));
-      if (results.some(r => r.store === "firefox" && r.ok)) {
+      if (results.some(r => r.store === "firefox" && r.ok && !r.skipped)) {
         try {
           const xpi = join(dist, `streamerz-tiktok-${version}.xpi`);
           await writeFile(xpi, await publisher.stores.firefox.signed(version));
