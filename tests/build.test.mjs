@@ -63,8 +63,9 @@ test("the unpacked Chromium build keeps the key, so Streamerz can bundle it", as
   assert.equal(unpacked.optional_host_permissions, undefined);
 });
 
-test("versions come from package.json", async () => {
-  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+test("versions come from the release, else package.json", async () => {
+  const own = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
+  const version = process.env.EXTENSION_VERSION || own;
   for (const name of ["streamerz-tiktok-chrome.zip", "streamerz-tiktok-firefox.zip"]) assert.equal(manifest(await archive(name)).version, version);
   assert.equal(checksums.version, version);
 });
