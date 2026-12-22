@@ -2,7 +2,7 @@ name: release
 
 # Every push to main releases a new version when its commits call for one (feat, fix, perf or a
 # breaking change): the GitHub release with the store packages, and each store whose credentials
-# are set as repository secrets. A store without credentials is skipped, never a failure.
+# are set as secrets of the release environment. A store without credentials is skipped, never a failure.
 # Run it by hand to publish again or to check the store credentials.
 on:
   push:
@@ -33,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     # AMO signing can take a while.
     timeout-minutes: 45
+    # Holds the signing key and the store credentials, for main only.
+    environment: release
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,6 +71,7 @@ jobs:
           EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          COMPONENT_SIGNING_KEY: ${{ secrets.COMPONENT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
           INPUT_STORES: ${{ inputs.stores || 'all' }}
           INPUT_CHECK: ${{ inputs.check || false }}
