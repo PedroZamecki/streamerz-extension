@@ -16,11 +16,11 @@ export function event() {
   };
 }
 
-export function worker({ moderation } = {}) {
+export function worker({ moderation, memory = {}, contexts = [] } = {}) {
   const state = {
     cookies: [{ name: "sessionid", value: "session" }, { name: "unrelated", value: "private" }],
-    contexts: [], creates: 0, closes: 0, tabs: [], messages: [], rules: [], documents: [], sockets: [],
-    settings: {}, timers: new Map(), intervals: new Map(), clock: 1000, epoch: 1797250000000, reloads: 0,
+    contexts, creates: 0, closes: 0, tabs: [], messages: [], rules: [], documents: [], sockets: [],
+    settings: {}, session: memory, timers: new Map(), intervals: new Map(), clock: 1000, epoch: 1797250000000, reloads: 0,
     reply: () => ({ params: { device_id: "42" } }),
     events: { message: event(), connect: event(), startup: event(), installed: event(), updated: event(), cookie: event(), alarm: event() },
   };
@@ -51,8 +51,12 @@ export function worker({ moderation } = {}) {
     },
     windows: { update: async () => {} },
     cookies: { getAll: async () => state.cookies, onChanged: state.events.cookie },
-    alarms: { create() {}, onAlarm: state.events.alarm },
-    storage: { local: { get: async () => ({ ...state.settings }), set: async value => Object.assign(state.settings, value) } },
+    alarms: { create(name, info) { state.alarm = info; }, onAlarm: state.events.alarm },
+    storage: { session: {
+      get: async name => (name in state.session ? { [name]: state.session[name] } : {}),
+      set: async value => { Object.assign(state.session, value); },
+      remove: async name => { delete state.session[name]; },
+    }, local: { get: async () => ({ ...state.settings }), set: async value => Object.assign(state.settings, value) } },
   };
   let nextTimer = 0;
   let nextInterval = 0;
@@ -89,6 +93,13 @@ export async function opened(t, port = 8090) {
   const socket = t.state.sockets.at(-1);
   socket.onopen();
   return socket;
+}
+
+// Lets TikTok's cookie settle, then waits for what follows (a digest needs more than one turn).
+export async function cookieSettles(t) {
+  const [id, timer] = [...t.state.timers].find(([, timer]) => timer.ms === 1000) ?? [];
+  if (timer) { t.state.timers.delete(id); timer.callback(); }
+  await new Promise(resolve => setTimeout(resolve, 20));
 }
 
 export const say = (socket, message) => socket.onmessage({ data: JSON.stringify(message) });

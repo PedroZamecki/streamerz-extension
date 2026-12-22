@@ -140,7 +140,7 @@ test("the hello says the extension can relay a live's socket and hand off modera
   const t = worker();
   const { state, chrome, bridge } = t;
   const socket = await opened(t);
-  assert.deepEqual(JSON.parse(socket.sent[0]).features, ["relay", "moderation_handoff", "telemetry"]);
+  assert.deepEqual(JSON.parse(socket.sent[0]).features, ["relay", "moderation_handoff", "telemetry", "once", "resume"]);
 });
 
 test("moderation_handoff opens or reuses a non-incognito TikTok tab without touching cookies or offscreen", async () => {
