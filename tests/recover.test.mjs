@@ -151,3 +151,37 @@ test("the answers kept are the last eight", async () => {
   for (let i = 0; i < 12; i++) await say(socket, { id: 10 + i, ...CHAT, key: "m" + i });
   assert.deepEqual(t.state.session.answers.map(([key]) => key), ["m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11"]);
 });
+
+test("a restarted browser has another ledger, so nothing is asked again of it", async () => {
+  const { t, socket } = await ready();
+  const { ledger } = sent(socket)[0];
+  assert.match(ledger, /^[0-9a-f-]{36}$/);
+  const sameRun = await opened(worker({ memory: t.state.session, contexts: t.state.contexts }));
+  assert.equal(sent(sameRun)[0].ledger, ledger, "the worker restarted, the browser did not");
+  const restarted = await opened(worker());
+  assert.notEqual(sent(restarted)[0].ledger, ledger);
+});
+
+test("a message is not sent once the login is another", async () => {
+  const { t, socket } = await ready();
+  const before = t.state.messages.length;
+  // The cookie is already another one, and its change hasn't settled yet.
+  t.state.cookies = [{ name: "sessionid", value: "someone else" }];
+  await say(socket, { id: 3, ...CHAT, key: "m1" });
+  await digested();
+  assert.equal(answered(socket, 3).code, "not_sent");
+  assert.equal(t.state.messages.length, before);
+  assert.equal(sent(socket).filter(m => m.op === "session_changed").length, 1);
+});
+
+test("TikTok turned off in Streamerz closes the page and stops trying", async () => {
+  const { t, socket } = await ready();
+  await say(socket, { op: "hello_refused", reason: "disabled" });
+  socket.onclose?.();
+  await digested();
+  assert.equal(t.state.contexts.length, 0);
+  assert.ok(![...t.state.timers.values()].some(timer => timer.ms === 1000), "no quick retries");
+  t.state.events.alarm.emit({ name: "streamerz" });
+  await settle();
+  assert.equal(t.bridge.state.raw.connection, "connecting", "the alarm still looks");
+});

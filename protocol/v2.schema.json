@@ -46,7 +46,8 @@
         "protocol": { "const": 2 },
         "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$" },
         "features": { "$ref": "#/$defs/features" },
-        "resume": { "description": "Optional. The TikTok page this browser still has open (the page a page request answered with), after a lost connection. A desktop that knows it keeps the account and page details it had.", "type": "string", "maxLength": 64 }
+        "resume": { "description": "Optional. The TikTok page this browser still has open (the page a page request answered with), after a lost connection. A desktop that knows it keeps the account and page details it had.", "type": "string", "maxLength": 64 },
+        "ledger": { "description": "Optional, with the once feature. Names this browser run's memory of keyed requests. A keyed request may be repeated only while the ledger is the one it was first sent to.", "type": "string", "maxLength": 64 }
       }
     },
     "helloAck": {
@@ -68,7 +69,7 @@
       "additionalProperties": false,
       "properties": {
         "op": { "const": "hello_refused" },
-        "reason": { "enum": ["protocol", "pairing"] },
+        "reason": { "enum": ["protocol", "pairing", "disabled"] },
         "minimum": { "$ref": "#/$defs/protocol" },
         "maximum": { "$ref": "#/$defs/protocol" }
       }
