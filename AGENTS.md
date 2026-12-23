@@ -9,6 +9,7 @@ rules are the same in all of them.
   tags or uploads by hand.
 - Turn the commit check on once per clone: `git config core.hooksPath .githooks`.
 - Every bug fixed gets a test.
+- Everything recovers by itself. For every change ask what happens when it drops halfway, never answers, is refused, crashes right there or starts before what it needs. A failure that passes is tried again with growing waits, one that needs a person says what to do, nothing gives up silently, every wait has an end, and nothing is done twice. Each way of failing gets a test. The full rules: `docs/RECOVERY.md` in `streamerz`.
 - Commits: conventional commits, one line, max 72 characters: `type(scope)?: subject`. No body, no footer, no trailers.
 - `npm run check` passes before every commit.
 - No runtime or build dependencies: browser APIs and Node built-ins only.
