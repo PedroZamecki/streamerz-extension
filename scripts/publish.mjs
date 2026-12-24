@@ -12,6 +12,7 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { describe } from "./component.mjs";
 import { build, ROOT } from "./build.mjs";
 import { unzip } from "./zip.mjs";
 
@@ -241,7 +242,8 @@ async function main(argv, env) {
     const zipPath = store => join(dist, `streamerz-tiktok-${store}.zip`);
     for (const store of selected) results.push(await publisher.run(store, "publish", await readFile(zipPath(store)), version));
     if (!argv.includes("--no-release")) {
-      const files = STORES.map(zipPath).concat(join(dist, "streamerz-moderation-chrome.zip"), join(dist, "manifest-checksums.json"));
+      let files = STORES.map(zipPath).concat(["streamerz-moderation-chrome.zip", "streamerz-bridge-chromium.zip",
+        "streamerz-bridge-firefox.zip", "manifest-checksums.json"].map(name => join(dist, name)));
       if (results.some(r => r.store === "firefox" && r.ok && !r.skipped)) {
         try {
           const xpi = join(dist, `streamerz-tiktok-${version}.xpi`);
@@ -252,6 +254,8 @@ async function main(argv, env) {
         }
       }
       try {
+        // Without a signature Streamerz never offers it: a release nobody would get is a failure.
+        files = await describe(checksums, files, env.COMPONENT_SIGNING_KEY ?? "");
         results.push({ store: "GitHub release", ok: true, detail: await release(env, version, files, argv.includes("--latest")) });
       } catch (error) {
         results.push({ store: "GitHub release", ok: false, detail: redact(error.stderr || error.message, [env.GH_TOKEN]) });

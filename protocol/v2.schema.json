@@ -45,7 +45,9 @@
         "token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "protocol": { "const": 2 },
         "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$" },
-        "features": { "$ref": "#/$defs/features" }
+        "features": { "$ref": "#/$defs/features" },
+        "resume": { "description": "Optional. The TikTok page this browser still has open (the page a page request answered with), after a lost connection. A desktop that knows it keeps the account and page details it had.", "type": "string", "maxLength": 64 },
+        "ledger": { "description": "Optional, with the once feature. Names this browser run's memory of keyed requests. A keyed request may be repeated only while the ledger is the one it was first sent to.", "type": "string", "maxLength": 64 }
       }
     },
     "helloAck": {
@@ -67,7 +69,7 @@
       "additionalProperties": false,
       "properties": {
         "op": { "const": "hello_refused" },
-        "reason": { "enum": ["protocol", "pairing"] },
+        "reason": { "enum": ["protocol", "pairing", "disabled"] },
         "minimum": { "$ref": "#/$defs/protocol" },
         "maximum": { "$ref": "#/$defs/protocol" }
       }
@@ -131,6 +133,7 @@
         "op": { "enum": ["page", "fetch", "search", "relay_open", "relay_close", "close", "login", "session", "moderation_handoff"] },
         "url": { "type": "string" },
         "init": { "type": "object" },
+        "key": { "description": "Optional, on a fetch that changes something, when hello announced \"once\". Runs once: asked again with the same key, the answer is the first one's.", "type": "string", "maxLength": 64 },
         "query": { "type": "string" },
         "channel": { "type": "string" },
         "user": { "type": "string" },
@@ -139,7 +142,7 @@
       }
     },
     "response": {
-      "description": "The fields depend on the request: params, status and body, cookie, ok, reused, target, url, or error and code.",
+      "description": "The fields depend on the request: params and page, status and body, cookie, ok, reused, target, url, or error and code. Codes: login_required, invalid_target, stale_session, not_sent (it never left, asking again is safe), unknown (it may have reached TikTok) and request_failed (the page works, the request failed: it may have reached TikTok).",
       "type": "object",
       "required": ["id"],
       "properties": {
@@ -147,6 +150,7 @@
         "error": { "type": "string" },
         "code": { "type": "string" },
         "params": { "type": "object" },
+        "page": { "description": "Optional. Names the open TikTok page, for hello.resume.", "type": "string" },
         "status": { "type": "integer" },
         "body": { "type": "string" },
         "cookie": { "type": "string" },

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { worker, opened, say, settle, settingsFor, popupPort, ID, POPUP_URL, plain } from "./helpers/fakes.mjs";
+import { worker, opened, cookieSettles, say, settle, settingsFor, popupPort, ID, POPUP_URL, plain } from "./helpers/fakes.mjs";
 
 const ack = { op: "hello_ack", protocol: 2, minimum: 2, maximum: 2, features: ["telemetry"] };
 const tick = t => [...t.state.intervals.values()][0].callback();
@@ -146,8 +146,9 @@ test("the account is ready only from the account answer, and signing out clears 
   // The idle expiry does not sign anyone out.
   await t.bridge.closeContext();
   assert.equal(now(t).accountState, "ready");
+  t.state.cookies = [];
   t.state.events.cookie.emit({ cookie: { name: "sessionid", domain: ".tiktok.com" }, removed: true, cause: "explicit" });
-  await settle();
+  await cookieSettles(t);
   assert.deepEqual([now(t).accountState, now(t).handle], ["loginRequired", null]);
 });
 

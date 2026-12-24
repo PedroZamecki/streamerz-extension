@@ -13,6 +13,14 @@ const TIKTOK_HANDLE_RE = /^[a-zA-Z0-9._]{1,64}$/;
 // A lost connection is tried again soon, a little later each time (the minute alarm stays as the
 // backstop for when the browser had put this worker to sleep).
 const RETRY = [1000, 2000, 5000, 10000, 30000];
+// How long the hidden TikTok page outlives a lost connection to Streamerz: loading it again takes seconds.
+const LINK_GRACE = 60000;
+const IDLE = 90000;
+// Requests with a key run once. This many answers are kept, for a Streamerz that asks again.
+const ANSWERS = 8;
+const ANSWER_MAX = 4096;
+// A renewed cookie comes as a removal and an addition: looked at once both are in.
+const COOKIE_SETTLE = 1000;
 
 const failure = (message, code) => Object.assign(new Error(message), { code });
 
@@ -86,10 +94,32 @@ export function createBridge(env) {
   let retryTimer = null;
   // A protocol refusal stays until something new happens: retrying the same pair is futile.
   let refusedProtocol = false;
+  // TikTok is off in Streamerz: the page goes, and only the alarm looks again.
+  let turnedOff = false;
   // Whether this desktop answers pings (it said so in hello_ack).
   let telemetry = false;
   let sequence = 0;
   let awaited = null;
+
+  // What outlives this worker while the browser runs, never on disk. Only here in a browser without it.
+  const memory = ext.storage.session;
+  const known = new Map();
+  async function recall(name) {
+    if (known.has(name) || !memory) return known.get(name);
+    try { return (await memory.get(name))?.[name]; } catch { return undefined; }
+  }
+  async function keep(name, value) {
+    known.set(name, value);
+    try { await memory?.set({ [name]: value }); return true; } catch { return false; }
+  }
+  // Names this browser run's memory of what was sent. Streamerz asks what became of a message only while
+  // the same one is here: with another, nobody knows, and asking could post it twice.
+  let ledger = "";
+  async function openLedger() {
+    if (ledger) return;
+    const id = (await recall("ledger")) || crypto.randomUUID();
+    if (await keep("ledger", id)) ledger = id;
+  }
 
   function retrySoon() {
     if (retryTimer != null) return;
@@ -118,16 +148,21 @@ export function createBridge(env) {
       return;
     }
     if (awaited) {
-      state.update({ heartbeatStale: true });
       state.record("heartbeat.missed");
+      // Two in a row: the connection is dead even if the browser hasn't noticed.
+      if (state.raw.heartbeatStale) { dropped(ws); return; }
+      state.update({ heartbeatStale: true });
     }
     awaited = { seq: ++sequence, at: clock.now() };
     ws.send(JSON.stringify({ op: "ping", seq: awaited.seq }));
   }
 
   function lost() {
-    const patch = { heartbeatMs: null, heartbeatStale: false, roomHandle: null, capacity: null,
-      accountState: "notActive", accountReason: "disconnected", handle: null };
+    const patch = { heartbeatMs: null, heartbeatStale: false, roomHandle: null, capacity: null };
+    // The TikTok page stays through a short loss, and the account with it.
+    if (!hasContext || state.raw.accountState !== "ready") {
+      Object.assign(patch, { accountState: "notActive", accountReason: "disconnected", handle: null });
+    }
     if (!refusedProtocol) patch.connection = "disconnected";
     if (state.raw.pairing === "paired") patch.pairing = "saved";
     if (state.raw.moderation?.mode === "readonly") patch.moderation = null;
@@ -143,21 +178,43 @@ export function createBridge(env) {
     generation++;
     old.onclose = null;
     try { old.close(); } catch {}
+    hasContext = false;
     lost();
     closeContext().catch(() => {});
   }
 
-  // The context expires after 90 s without a request: never under one that is running.
+  // The connection to Streamerz went without being asked to. The TikTok page waits for it to come back.
+  function dropped(socket) {
+    if (ws !== socket) return;
+    socket.onclose = null;
+    try { socket.close(); } catch {}
+    stopPing();
+    generation++;
+    ws = null;
+    if (relaying) {
+      relaying = false;
+      askPage({ op: "relay_close" }).catch(() => {});
+    }
+    lost();
+    if (hasContext) touch(LINK_GRACE);
+    if (!refusedProtocol && !turnedOff) retrySoon();
+  }
+
+  // The context expires after 90 s without a request (60 s without Streamerz): never under a running one.
   let idleTimer = null;
   let running = 0;
   let hasContext = false;
   function awake() {
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
   }
-  function touch() {
+  function touch(after = IDLE) {
     awake();
-    idleTimer = setTimeout(() => { closeContext().catch(() => {}); }, 90000);
+    idleTimer = setTimeout(() => { closeContext().catch(() => {}); }, after);
   }
+  // Which TikTok page this is, so Streamerz knows it is still talking to the same one.
+  let pageId = null;
+  // Requests in a row that failed inside a page that still answers.
+  let stumbles = 0;
 
   const hasOffscreen = typeof ext.offscreen !== "undefined";
   let ffFrame = null;
@@ -182,7 +239,11 @@ export function createBridge(env) {
     awake();
     if (creating) await creating.catch(() => {});
     hasContext = false;
+    pageId = null;
+    stumbles = 0;
+    await keep("page", "");
     if (state.raw.accountState === "loading") state.update({ accountState: "notActive", accountReason: "idle" });
+    if (!ws && state.raw.accountState === "ready") state.update({ accountState: "notActive", accountReason: "disconnected", handle: null });
     if (hasOffscreen) {
       if ((await ext.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length) {
         await ext.offscreen.closeDocument();
@@ -195,7 +256,7 @@ export function createBridge(env) {
       ready?.({ error: "Streamerz closed" });
       for (const p of ffPending.values()) {
         clearTimeout(p.timer);
-        p.resolve({ error: "Streamerz closed" });
+        p.resolve({ error: "Streamerz closed", code: "unknown" });
       }
       ffPending.clear();
     }
@@ -286,7 +347,15 @@ export function createBridge(env) {
         }
         env.document.body.appendChild(ffFrame);
       }
-    })().then(() => { hasContext = true; });
+    })().then(async () => {
+      if (!hasContext) {
+        // A page this worker didn't open is one an earlier run of it left: still the same page.
+        pageId = (await recall("page")) || crypto.randomUUID();
+        await keep("page", pageId);
+        rememberAccount().catch(() => {});
+      }
+      hasContext = true;
+    });
     try {
       await creating;
     } catch (error) {
@@ -354,21 +423,83 @@ export function createBridge(env) {
       return {};
     }
     if (!["page", "fetch", "search", "relay_open"].includes(m.op)) throw new Error("unknown request " + m.op);
+    return m.op === "fetch" && typeof m.key === "string" && m.key ? once(m, epoch) : ask(m, epoch);
+  }
+
+  // A request that changes something on TikTok (a chat message) has a key and runs once. Asked again
+  // with the same key, because its answer was lost, it gets that answer. What this browser can't know
+  // (it stopped in between) is said as such, never tried again here.
+  const answers = new Map();
+  let recorded = null;
+  // What an earlier run of this worker sent, and the answers it got.
+  function record(key, value) {
+    if (value === undefined) recorded.delete(key);
+    else recorded.set(key, value);
+    while (recorded.size > ANSWERS) recorded.delete(recorded.keys().next().value);
+    return keep("answers", [...recorded]);
+  }
+  async function once(m, epoch) {
+    const { key, ...request } = m;
+    if (!recorded) {
+      const kept = await recall("answers");
+      recorded ??= new Map(Array.isArray(kept) ? kept : []);
+    }
+    if (answers.has(key)) return answers.get(key);
+    const kept = recorded.get(key);
+    if (kept) return kept === "sent" ? { error: "TikTok's answer was lost.", code: "unknown" } : kept;
+    const run = (async () => {
+      let result;
+      try { result = await ask(request, epoch, () => leave(key)); }
+      catch (error) { result = { error: String(error.message || error), code: error.code || "unknown" }; }
+      answers.delete(key);
+      // One that never left can be asked for again. One whose answer can't be kept stays "sent".
+      if (result?.code === "not_sent" || result?.code === "login_required") await record(key, undefined);
+      else if (JSON.stringify(result ?? null).length <= ANSWER_MAX) await record(key, result);
+      return result;
+    })();
+    answers.set(key, run);
+    return run;
+  }
+
+  // The last thing before a message goes: still the login it was written with, and its key written down.
+  async function leave(key) {
+    if (await recall("account") === undefined) await rememberAccount();
+    if (await account() !== await recall("account")) {
+      accountChanged().catch(() => {});
+      throw failure("The TikTok login changed.", "not_sent");
+    }
+    if (!(await record(key, "sent"))) throw failure("The browser couldn't note this message.", "not_sent");
+  }
+
+  const askPage = (m, epoch = generation) => hasOffscreen ? askOffscreen(m, epoch) : askFrame(m);
+
+  // Whether the page itself is the problem. One that answered "that request failed" is fine, unless it
+  // keeps saying so.
+  function broken(result) {
+    if (!result?.error) { stumbles = 0; return false; }
+    if (result.code === "request_failed") return ++stumbles >= 2;
+    return true;
+  }
+
+  async function ask(m, epoch, leaving) {
     running++;
     awake();
     try {
-      await context();
-      if (epoch !== generation) throw new Error("Streamerz closed");
+      try { await context(); }
+      catch (error) { throw failure(String(error.message || error), error.code || "not_sent"); }
+      if (epoch !== generation) throw failure("Streamerz closed", "not_sent");
+      await leaving?.();
       let result;
       try {
-        result = await (hasOffscreen ? askOffscreen(m, epoch) : askFrame(m));
+        result = await askPage(m, epoch);
       } catch (error) {
         if (epoch === generation) observe(m, { error: true, code: error.code });
         throw error;
       }
       if (epoch === generation && m.op !== "relay_open") observe(m, result);
-      if (result?.error && m.op !== "relay_open") await closeContext();
+      if (m.op !== "relay_open" && broken(result)) await closeContext();
       if (m.op === "relay_open" && result?.ok) relaying = true;
+      if (m.op === "page" && result?.params && pageId) return { ...result, page: pageId };
       return result;
     } finally {
       if (!--running && hasContext && !relaying) touch();
@@ -380,7 +511,9 @@ export function createBridge(env) {
     catch (error) {
       if (epoch !== generation) throw error;
       await closeContext();
-      if (m.op === "fetch" && (m.init?.method || "GET").toUpperCase() !== "GET") throw error;
+      if (m.op === "fetch" && (m.init?.method || "GET").toUpperCase() !== "GET") {
+        throw failure(String(error.message || error), /Receiving end does not exist/.test(error.message) ? "not_sent" : "unknown");
+      }
       await context();
       if (epoch !== generation) throw new Error("Streamerz closed");
       return ext.runtime.sendMessage({ target: "offscreen", request: m });
@@ -391,11 +524,11 @@ export function createBridge(env) {
     const frame = ffFrame;
     try {
       const ready = await Promise.race([ffReady, new Promise((_, reject) => {
-        const timer = setTimeout(() => reject(new Error("TikTok didn't load. Try again, or log in from Accounts.")), 30000);
+        const timer = setTimeout(() => reject(failure("TikTok didn't load. Try again, or log in from Accounts.", "not_sent")), 30000);
         ffReady.then(() => clearTimeout(timer));
       })]);
-      if (ready.error) throw failure(ready.error, ready.code);
-      if (!ffFrame?.contentWindow) throw new Error("Streamerz closed");
+      if (ready.error) throw failure(ready.error, ready.code || "not_sent");
+      if (!ffFrame?.contentWindow) throw failure("Streamerz closed", "not_sent");
     } catch (error) {
       // A frame that didn't load never will: the next request gets a new one.
       if (frame && ffFrame === frame) await closeContext().catch(() => {});
@@ -403,7 +536,7 @@ export function createBridge(env) {
     }
     return new Promise(resolve => {
       const id = ++ffNext;
-      const timer = setTimeout(() => { ffPending.delete(id); resolve({ error: "TikTok didn't answer. Try again." }); }, 30000);
+      const timer = setTimeout(() => { ffPending.delete(id); resolve({ error: "TikTok didn't answer. Try again.", code: "unknown" }); }, 30000);
       ffPending.set(id, { resolve, timer });
       ffFrame.contentWindow.postMessage({ streamerz: true, id, request: m }, ORIGIN);
     });
@@ -478,6 +611,11 @@ export function createBridge(env) {
       state.update({ pairing: "refused", connection: "disconnected" });
       return;
     }
+    if (m.reason === "disabled") {
+      turnedOff = true;
+      closeContext().catch(() => {});
+      return;
+    }
     if (m.reason !== "protocol") return;
     refusedProtocol = true;
     const known = Number.isInteger(minimum) && Number.isInteger(maximum);
@@ -534,8 +672,10 @@ export function createBridge(env) {
     if (ws || connecting || refusedProtocol) return;
     connecting = true;
     let s;
-    try { s = await settings(); }
-    finally { connecting = false; }
+    try {
+      s = await settings();
+      if (s) await openLedger();
+    } finally { connecting = false; }
     if (ws) return;
     if (!s) {
       state.update({ connection: "disconnected", pairing: unreadable ? "unavailable" : "notPaired" });
@@ -549,6 +689,7 @@ export function createBridge(env) {
       return;
     }
     ws = socket;
+    turnedOff = false;
     let paired = false;
     state.update({ connection: "connecting", updateSide: null, protocolRange: null,
       pairing: state.raw.pairing === "refused" ? "refused" : "saved", ...at });
@@ -568,8 +709,12 @@ export function createBridge(env) {
           try { ping(); } catch {}
         }
       }, 20000);
-      socket.send(JSON.stringify({ op: "hello", token: s.token, protocol: PROTOCOL,
-        version: ext.runtime.getManifest().version, features: FEATURES }));
+      const hello = { op: "hello", token: s.token, protocol: PROTOCOL,
+        version: ext.runtime.getManifest().version, features: FEATURES };
+      if (ledger) hello.ledger = ledger;
+      if (hasContext && pageId && state.raw.accountState === "ready") hello.resume = pageId;
+      if (hasContext) touch();
+      socket.send(JSON.stringify(hello));
     };
     socket.onmessage = async e => {
       if (ws !== socket) return;
@@ -588,13 +733,7 @@ export function createBridge(env) {
       if (ws === socket && socket.readyState === Socket.OPEN) socket.send(JSON.stringify({ id: m.id, ...reply }));
     };
     socket.onerror = () => {};
-    socket.onclose = () => {
-      if (ws !== socket) return;
-      stopPing(); generation++; ws = null; relaying = false;
-      lost();
-      closeContext().catch(() => {});
-      if (!refusedProtocol) retrySoon();
-    };
+    socket.onclose = () => dropped(socket);
   }
 
   async function reconnect() {
@@ -678,28 +817,46 @@ export function createBridge(env) {
     moderation?.refresh();
   }
 
-  // Session changes invalidate identity and signing state, without polling for a login.
-  let resetting = null;
-  function cookieChanged({ cookie, removed, cause }) {
-    if (cookie.name !== "sessionid" || !/(^|\.)tiktok\.com$/.test(cookie.domain.replace(/^\./, ""))) return;
-    if (cause !== "overwrite") {
-      if (removed) signedOut();
-      else {
-        state.record("account.sessionChanged");
-        state.update({ accountState: "notActive", accountReason: "sessionChanged", handle: null, roomHandle: null });
-      }
-    }
-    if (ws?.readyState !== Socket.OPEN || resetting) return;
-    resetting = closeContext().then(() => {
-      if (ws?.readyState === Socket.OPEN) ws.send('{"op":"session_changed"}');
-    }).catch(() => {}).finally(() => { resetting = null; });
+  // TikTok renews its login cookie about once an hour with the same value: only another value is
+  // another login. Known by a digest, kept while the browser runs.
+  async function account() {
+    const cookies = await ext.cookies.getAll({ url: ORIGIN + "/" });
+    const value = cookies.find(c => c.name === "sessionid")?.value;
+    if (!value) return "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   }
 
+  async function rememberAccount() {
+    if (await recall("account") === undefined) await keep("account", await account());
+  }
+
+  let settling = null;
+  function cookieChanged({ cookie }) {
+    if (cookie.name !== "sessionid" || !/(^|\.)tiktok\.com$/.test(cookie.domain.replace(/^\./, ""))) return;
+    if (settling != null) clearTimeout(settling);
+    settling = setTimeout(() => { settling = null; accountChanged().catch(() => {}); }, COOKIE_SETTLE);
+  }
+
+  async function accountChanged() {
+    const now = await account();
+    if (now === await recall("account")) return;
+    await keep("account", now);
+    if (!now) signedOut();
+    else {
+      state.record("account.sessionChanged");
+      state.update({ accountState: "notActive", accountReason: "sessionChanged", handle: null, roomHandle: null });
+    }
+    await closeContext();
+    if (ws?.readyState === Socket.OPEN) ws.send('{"op":"session_changed"}');
+  }
+
+  // Every half minute (Chromium's shortest) while Streamerz can't be reached and this worker sleeps.
   async function ensureAlarm() {
     try {
-      if (ext.alarms.get && await ext.alarms.get("streamerz")) return;
+      if ((await ext.alarms.get?.("streamerz"))?.periodInMinutes === 0.5) return;
     } catch {}
-    ext.alarms.create("streamerz", { periodInMinutes: 1 });
+    ext.alarms.create("streamerz", { periodInMinutes: 0.5 });
   }
 
   // Registers the browser's events. Call once, synchronously, as the background script loads.

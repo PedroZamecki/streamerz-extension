@@ -114,6 +114,9 @@ export async function build({ root = ROOT, out = join(root, "dist") } = {}) {
     "streamerz-tiktok-edge.zip": chrome,
     "streamerz-tiktok-firefox.zip": zip(forStore(builds["firefox-tiktok"])),
     "streamerz-moderation-chrome.zip": zip(forStore(builds["chromium-moderation"])),
+    // What Streamerz places itself, for a copy loaded from its folder: with the key.
+    "streamerz-bridge-chromium.zip": zip(builds["chromium-tiktok"]),
+    "streamerz-bridge-firefox.zip": zip(builds["firefox-tiktok"]),
   };
   for (const [name, data] of Object.entries(zips)) await writeFile(join(out, name), data);
   const checksums = {
