@@ -119,9 +119,10 @@
     const fromExt = extension(e.origin);
     if (e.source !== parent || (e.origin !== parentOrigin && !fromExt) || e.data?.streamerz !== true) return;
     if (fromExt) parentOrigin = fromExt;
+    // Heartbeats and acks come without an id: nobody waits for an answer.
     let result;
     try { result = await request(e.data.request); } catch (err) { result = { error: String(err.message || err), code: err.code || undefined }; }
-    send({ id: e.data.id, result });
+    if (e.data.id != null) send({ id: e.data.id, result });
   });
   // Only while loading, never an idle poll.
   (async () => {

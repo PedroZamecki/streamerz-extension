@@ -1,7 +1,7 @@
 // What the extension sends and accepts matches the published contract.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { worker, opened, say, settle, settingsFor, popupPort } from "./helpers/fakes.mjs";
+import { worker, opened, say, settle, settingsFor, popupPort, relayPort } from "./helpers/fakes.mjs";
 import { schema, valid } from "./helpers/schema.mjs";
 import { PROTOCOL, FEATURES } from "../src/tiktok/protocol.js";
 
@@ -18,7 +18,7 @@ test("every message the extension sends is in the contract", async () => {
   await say(socket, { id: 3, op: "relay_open", url: "wss://webcast-ws.tiktok.com/x" });
   await say(socket, { id: 4, op: "moderation_handoff", channel: "creator", target: "live" });
   await say(socket, { id: 5, op: "unknown" });
-  t.state.events.message.emit({ target: "bridge", push: { op: "relay_frame", data: "AA==" } }, { id: t.chrome.runtime.id });
+  relayPort(t).onMessage.emit({ op: "relay_frame", data: "AA==" });
   await t.bridge.closeContext();
   await popupPort(t).ask({ type: "retryAccount", opId: 1 });
   const sent = socket.sent.map(JSON.parse);

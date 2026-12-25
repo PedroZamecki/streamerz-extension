@@ -105,3 +105,16 @@ test("Firefox discards a frame that never loads", async () => {
   await assert.rejects(second, /Streamerz closed/);
 });
 
+test("Firefox sends the relayed live's acks to the frame without waiting for an answer", async () => {
+  const { posted, timers, say, call, settle } = firefox();
+  const opening = call({ op: "relay_open", url: "wss://webcast-ws.tiktok.com/x" });
+  await settle();
+  say({ ready: true });
+  await settle();
+  say({ id: posted.at(-1).m.id, result: { ok: true } });
+  assert.deepEqual(await opening, { ok: true });
+  assert.equal(timers.size, 0);
+  await call({ op: "relay_send", data: "AQ==" });
+  assert.deepEqual(posted.at(-1), { m: { streamerz: true, request: { op: "relay_send", data: "AQ==" } }, target: "https://www.tiktok.com" });
+  assert.equal(timers.size, 0);
+});
