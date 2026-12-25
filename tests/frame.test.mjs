@@ -83,6 +83,10 @@ test("offscreen.js keeps one port for the relayed live, and opens another when t
   ports[0].onDisconnect.emit();
   push("Aw==");
   assert.deepEqual(ports[1].sent.map(m => m.data), ["Aw=="]);
+  // Or it stopped and hasn't said so yet.
+  ports[1].postMessage = () => { throw new Error("Attempting to use a disconnected port object"); };
+  push("BA==");
+  assert.deepEqual(ports[2].sent.map(m => m.data), ["BA=="]);
 });
 
 test("frame.js survives malformed rehydration JSON on search and rejects non-extension origins", async () => {
