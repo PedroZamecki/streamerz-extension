@@ -128,6 +128,17 @@ test("frame.js relays only a TikTok socket, and passes its frames and its end to
   assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).push)), { op: "relay_frame", data: "AP8K" });
   await ask(3, { op: "relay_send", data: "AQI=" });
   assert.deepEqual([...sockets[0].sent[0]], [1, 2]);
+  // A browser without its own base64 gives the same text, for frames of any size.
+  const big = Uint8Array.from({ length: 70000 }, (_, i) => i * 7);
+  const relayed = () => { sockets[0].onmessage({ data: big.slice().buffer }); return messages.at(-1).push.data; };
+  assert.equal(relayed(), Buffer.from(big).toString("base64"));
+  const native = Uint8Array.prototype.toBase64;
+  if (native) {
+    delete Uint8Array.prototype.toBase64;
+    try { assert.equal(relayed(), Buffer.from(big).toString("base64")); } finally {
+      Object.defineProperty(Uint8Array.prototype, "toBase64", { value: native, writable: true, configurable: true });
+    }
+  }
   sockets[0].onclose({ code: 1006 });
   assert.equal(messages.at(-1).push.op, "relay_closed");
 });
