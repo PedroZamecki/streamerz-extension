@@ -677,6 +677,8 @@ export function createBridge(env) {
     if (fresh) refusedProtocol = false;
     if (ws || connecting || refusedProtocol) return;
     connecting = true;
+    // This is the attempt the timer was waiting for: the alarm and the timer never both try.
+    if (retryTimer != null) { clearTimeout(retryTimer); retryTimer = null; }
     let s;
     try {
       s = await settings();
@@ -744,7 +746,6 @@ export function createBridge(env) {
 
   async function reconnect() {
     if (!(await settings())) return "notPaired";
-    if (retryTimer != null) { clearTimeout(retryTimer); retryTimer = null; }
     retries = 0;
     refusedProtocol = false;
     state.record("desktop.reconnect");
