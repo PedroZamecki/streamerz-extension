@@ -55,7 +55,6 @@ export function worker({ moderation, memory = {}, contexts = [] } = {}) {
     storage: { session: {
       get: async name => (name in state.session ? { [name]: state.session[name] } : {}),
       set: async value => { Object.assign(state.session, value); },
-      remove: async name => { delete state.session[name]; },
     }, local: { get: async () => ({ ...state.settings }), set: async value => Object.assign(state.settings, value) } },
   };
   let nextTimer = 0;

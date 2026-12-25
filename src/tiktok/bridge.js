@@ -890,14 +890,6 @@ export function createBridge(env) {
       if (/^(chrome|edge|brave|vivaldi|opera):\/\/extensions\/?/.test(change.url || "") || SETUP_RE.test(change.url || "")) connect({ fresh: true });
     });
     ext.runtime.onInstalled.addListener(async () => {
-      // Upgrade from the visible-tab version: close only the exact tab it recorded as its own.
-      // Firefox's persistent background has no session storage (and never had the visible tab).
-      const { tabId } = (await ext.storage.session?.get("tabId")) ?? {};
-      if (tabId != null) {
-        const tab = await ext.tabs.get(tabId).catch(() => null);
-        if (tab?.pinned && tab.url === PAGE) await ext.tabs.remove(tabId).catch(() => {});
-        await ext.storage.session?.remove("tabId");
-      }
       await pairFromOpenTabs().catch(() => {});
       connect({ fresh: true });
     });
