@@ -206,13 +206,12 @@ export function isSigned(data, version) {
 async function release(env, version, files, latest) {
   const gh = (...args) => promisify(execFile)("gh", args, { env: { ...process.env, ...env } });
   const tag = `tiktok-extension-v${version}`;
-  const repo = env.RELEASE_REPO || env.GITHUB_REPOSITORY;
-  const where = repo ? ["--repo", repo] : [];
+  const where = env.GITHUB_REPOSITORY ? ["--repo", env.GITHUB_REPOSITORY] : [];
   const exists = await gh("release", "view", tag, ...where).then(() => true, () => false);
   if (exists) {
     await gh("release", "upload", tag, ...files, "--clobber", ...where);
   } else {
-    const target = !env.RELEASE_REPO && env.GITHUB_SHA ? ["--target", env.GITHUB_SHA] : [];
+    const target = env.GITHUB_SHA ? ["--target", env.GITHUB_SHA] : [];
     const kind = latest ? ["--latest"] : ["--prerelease", "--latest=false"];
     await gh("release", "create", tag, ...files, ...kind, "--title", `TikTok extension ${version}`,
       "--notes", `Streamerz Bridge, the Streamerz TikTok extension ${version}: store packages and the signed Firefox add-on.`, ...target, ...where);
