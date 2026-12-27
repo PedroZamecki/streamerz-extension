@@ -1,7 +1,7 @@
 // The behaviour the desktop relies on, unchanged by the popup (run with npm test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { worker, opened } from "./helpers/fakes.mjs";
+import { worker, opened, relayPort } from "./helpers/fakes.mjs";
 
 test("concurrent requests share a hidden context and never open helper tabs", async () => {
   const { state, call } = worker();
@@ -210,16 +210,34 @@ test("a relayed live keeps the hidden context, and its frames go to Streamerz", 
   await socket.onmessage({ data: JSON.stringify({ id: 1, op: "relay_open", url: "wss://webcast-ws.tiktok.com/x" }) });
   assert.deepEqual(JSON.parse(socket.sent.at(-1)), { id: 1, ok: true });
   assert.equal([...state.timers.values()].some(t => t.ms === 90000), false, "no idle expiry while relaying");
-  // The frame's pushes reach Streamerz; another extension's don't.
-  state.events.message.emit({ target: "bridge", push: { op: "relay_frame", data: "AA==" } }, { id: "someone-else" });
-  state.events.message.emit({ target: "bridge", push: { op: "relay_frame", data: "AA==" } }, { id: chrome.runtime.id });
-  assert.deepEqual(socket.sent.filter(m => m.includes("relay_frame")).map(JSON.parse), [{ op: "relay_frame", data: "AA==" }]);
-  // Heartbeats go to the frame without an answer.
+  // Heartbeats go to the frame without an answer, before its first frame too.
   const before = socket.sent.length;
   await socket.onmessage({ data: JSON.stringify({ op: "relay_send", data: "AQ==" }) });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.messages.at(-1).request.op, "relay_send");
   assert.equal(socket.sent.length, before);
+  // The frame's pushes reach Streamerz; another extension's or another page's don't.
+  const { id } = chrome.runtime, url = chrome.runtime.getURL("tiktok/offscreen.html");
+  for (const sender of [{ id: "someone-else", url }, { id, url: "https://www.tiktok.com/" }, { id, url: chrome.runtime.getURL("popup/popup.html") }]) {
+    const other = relayPort(t, sender);
+    assert.equal(other.disconnected, true);
+    other.onMessage.emit({ op: "relay_frame", data: "AA==" });
+  }
+  assert.equal(socket.sent.length, before);
+  const port = relayPort(t);
+  port.onMessage.emit({ op: "relay_frame", data: "AA==" });
+  assert.deepEqual(socket.sent.slice(before).map(JSON.parse), [{ op: "relay_frame", data: "AA==" }]);
+  // From then on the acks go back on the same port, one message each.
+  const messages = state.messages.length;
+  await socket.onmessage({ data: JSON.stringify({ op: "relay_send", data: "Ag==" }) });
+  assert.deepEqual(port.posted, [{ op: "relay_send", data: "Ag==" }]);
+  assert.equal(state.messages.length, messages);
+  assert.equal(socket.sent.length, before + 1);
+  // The offscreen page is gone: the next one is a request again, which finds out and recovers.
+  port.onDisconnect.emit();
+  await socket.onmessage({ data: JSON.stringify({ op: "relay_send", data: "Aw==" }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.messages.length, messages + 1);
   // Closed: the context expires as usual again.
   await socket.onmessage({ data: JSON.stringify({ op: "relay_close" }) });
   await new Promise(resolve => setImmediate(resolve));

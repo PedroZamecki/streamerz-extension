@@ -55,7 +55,6 @@ export function worker({ moderation, memory = {}, contexts = [] } = {}) {
     storage: { session: {
       get: async name => (name in state.session ? { [name]: state.session[name] } : {}),
       set: async value => { Object.assign(state.session, value); },
-      remove: async name => { delete state.session[name]; },
     }, local: { get: async () => ({ ...state.settings }), set: async value => Object.assign(state.settings, value) } },
   };
   let nextTimer = 0;
@@ -104,14 +103,21 @@ export async function cookieSettles(t) {
 
 export const say = (socket, message) => socket.onmessage({ data: JSON.stringify(message) });
 
-export function popupPort(t, sender = { id: ID, url: POPUP_URL }) {
+function connected(t, name, sender) {
   const port = {
-    name: "popup.v1", sender, posted: [], disconnected: false,
+    name, sender, posted: [], disconnected: false,
     onMessage: event(), onDisconnect: event(),
     postMessage(message) { this.posted.push(plain(message)); },
     disconnect() { this.disconnected = true; },
   };
   t.state.events.connect.emit(port);
+  return port;
+}
+
+export const relayPort = (t, sender = { id: ID, url: `chrome-extension://${ID}/tiktok/offscreen.html` }) => connected(t, "relay.v1", sender);
+
+export function popupPort(t, sender = { id: ID, url: POPUP_URL }) {
+  const port = connected(t, "popup.v1", sender);
   port.snapshot = () => port.posted.filter(m => m.type === "snapshot").at(-1)?.snapshot;
   port.ask = async message => {
     await Promise.all(port.onMessage.emit(message));

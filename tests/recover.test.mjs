@@ -185,3 +185,18 @@ test("TikTok turned off in Streamerz closes the page and stops trying", async ()
   await settle();
   assert.equal(t.bridge.state.raw.connection, "connecting", "the alarm still looks");
 });
+
+test("while Streamerz is closed the alarm and the retry timer never both try", async () => {
+  const t = worker();
+  await opened(t);
+  const quick = () => [...t.state.timers.values()].filter(timer => timer.ms <= 30000).length;
+  for (let i = 0; i < 6; i++) {
+    t.state.sockets.at(-1).onclose();
+    assert.equal(quick(), 1, "a retry is waiting");
+    const before = t.state.sockets.length;
+    t.state.events.alarm.emit({ name: "streamerz" });
+    await settle();
+    assert.equal(t.state.sockets.length, before + 1);
+    assert.equal(quick(), 0, "the alarm's attempt took its place");
+  }
+});

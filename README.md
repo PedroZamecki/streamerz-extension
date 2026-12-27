@@ -34,8 +34,9 @@ npm test        # tests only
 | `chromium-tiktok/` | Unpacked build for Chrome, Edge and other Chromium browsers. Keeps the manifest `key`, so the id stays `lhijoeeghjcohapolkfkacipklhbnecc`. This is what Streamerz bundles. |
 | `firefox-tiktok/` | Unpacked Firefox build (Manifest V2, persistent background page). |
 | `chromium-moderation/` | The separate moderation extension: its toolbar button attaches the current tab. |
-| `chromium-unified/` | The TikTok extension with the optional moderation bridge in its popup. Unpacked only: publishing it would change what the store listing may ask for. |
+| `chromium-unified/` | The TikTok extension with the optional moderation bridge in its popup. Unpacked only: publishing it would change what the store listing may ask for. It needs `"moderation": {"url": "ws://127.0.0.1:<port>/streamerz/moderation", "token": "..."}` in its `config.json`. |
 | `streamerz-tiktok-{chrome,edge,firefox}.zip`, `streamerz-moderation-chrome.zip` | Store packages, without the `key`. |
+| `streamerz-bridge-{chromium,firefox}.zip` | What Streamerz downloads and puts in place itself, with the `key`. |
 | `manifest-checksums.json` | SHA-256 of every built file and package. |
 
 To try a build, open `chrome://extensions`, turn on Developer mode and load `dist/chromium-tiktok` unpacked. In Firefox, load `dist/firefox-tiktok/manifest.json` from `about:debugging`. A hand-loaded copy pairs when Streamerz opens its setup page (Accounts > TikTok > Browser account > Set up).
@@ -58,25 +59,19 @@ tests/           node --test, no browser or account needed
 
 | Direction | Message | Purpose |
 | --- | --- | --- |
-| extension | `hello` | Token, protocol, version, features (`relay`, `moderation_handoff`, `telemetry`) |
+| extension | `hello` | Token, protocol, version, features (`relay`, `moderation_handoff`, `telemetry`, `once`, `resume`) |
 | Streamerz | `hello_ack` | Accepted, with the supported protocol range and features |
-| Streamerz | `hello_refused` | `protocol` or `pairing`, so the popup can say what to do |
+| Streamerz | `hello_refused` | `protocol` or `pairing`, so the popup can say what to do, or `disabled` when TikTok is off in Streamerz |
 | both | `ping` with `seq`, `pong` | Measured heartbeat, on the 20 second ping that was already there |
 | Streamerz | `desktop_state` | Live room, send queue and moderation counts |
-
-## What Streamerz needs for this version
-
-The desktop app keeps working with its current bundled files. To ship 1.6.0 with it:
-
-- Bundle the files of `dist/chromium-tiktok/` (and `manifest.json` from `dist/firefox-tiktok/`) with their folders, in place of the flat list in `src/tiktok_bridge.rs`. `config.json` stays at the root.
-- Send `hello_ack`, `pong`, `hello_refused` and `desktop_state`. Until then the popup shows the heartbeat and the queue as unavailable and a refusal as a lost connection.
-- For the optional moderation bridge, add `"moderation": {"url": "ws://127.0.0.1:<port>/streamerz/moderation", "token": "..."}` to `config.json`.
-- Bundle the separate moderation extension from `dist/chromium-moderation/`, whose scripts now live in `moderation/`.
-- Download the signed Firefox add-on from the release this repository publishes (or set `RELEASE_REPO` when publishing).
+| Streamerz | a request with an `id` | Read the page, fetch, search, log in, open a relayed live; answered with the same `id` |
+| extension | `relay_frame`, `relay_closed` | A relayed live's frames, and its end |
+| Streamerz | `relay_send`, `relay_close` | The heartbeats and acks of a relayed live, and closing it |
+| extension | `session_changed` | Another TikTok login: read the account again |
 
 ## Releases
 
-Releases are automatic. Every push to `main` runs the **release** workflow: it reads the commits since the last `tiktok-extension-vX.Y.Z` tag (`feat` is a minor version, `fix` and `perf` a patch, `type!:` a major one; anything else releases nothing), builds that version and creates the GitHub release with the store packages, the moderation package and the checksums. Don't bump `version` in `package.json` or tag by hand: the first release uses `package.json`'s version, later ones come from the commits.
+Releases are automatic. Every push to `main` runs the **release** workflow: it reads the commits since the last `tiktok-extension-vX.Y.Z` tag (`feat` is a minor version, `fix` and `perf` a patch, `type!:` a major one; anything else releases nothing), builds that version and creates the GitHub release with the store packages, the moderation package, the checksums, and what Streamerz checks before it places the files itself: `component.json` and a `SHA256SUMS` signed with the `COMPONENT_SIGNING_KEY` secret (public half in `release-key.pub`). Don't bump `version` in `package.json` or tag by hand: the first release uses `package.json`'s version, later ones come from the commits.
 
 The same run uploads to each store whose secrets are set; a store without them is skipped. Once Firefox is published, the release also gets the signed add-on. Run the workflow by hand to publish the last version again, or tick *check* to only verify the credentials. Each store's first submission is done on its dashboard.
 

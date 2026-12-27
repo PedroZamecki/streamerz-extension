@@ -13,6 +13,8 @@ const SHARED = ["background.js", "bridge.js", "state.js", "protocol.js", "frame.
 const CHROMIUM = [...SHARED, "offscreen.html", "offscreen.js"];
 const FIREFOX = [...SHARED, "background.html"];
 const MODERATION = ["controller.js", "page.js", "tab.js"];
+// Said only by the separate moderation extension's toolbar button.
+const MODERATION_TEXT = /^moderation_action/;
 
 const json = value => Buffer.from(JSON.stringify(value, null, 2) + "\n");
 const sha256 = data => createHash("sha256").update(data).digest("hex");
@@ -51,7 +53,7 @@ export async function collect(root = ROOT) {
   async function tiktok(manifestName, names) {
     const manifest = await readJson(`src/tiktok/${manifestName}`);
     const { manifest_version, name, ...rest } = manifest;
-    const files = await locales(() => true);
+    const files = await locales(key => !MODERATION_TEXT.test(key));
     files.set("manifest.json", json({ manifest_version, name, version, ...rest }));
     files.set("icon.png", icon);
     await copy(files, "src/tiktok", "tiktok", names);
@@ -72,7 +74,7 @@ export async function collect(root = ROOT) {
   unified.set("manifest.json", json(manifest));
   await copy(unified, "src/moderation", "moderation", ["integrated.js", ...MODERATION]);
 
-  const moderation = await locales(key => key.startsWith("moderation_action"));
+  const moderation = await locales(key => MODERATION_TEXT.test(key));
   const moderationManifest = await readJson("src/moderation/manifest.json");
   moderation.set("manifest.json", json(moderationManifest));
   moderation.set("icon.png", icon);

@@ -102,6 +102,18 @@ test("the popup is built with its icons in the page", async () => {
   assert.doesNotMatch(page, /<!-- icons -->/);
 });
 
+test("each package has only the texts it can show", async () => {
+  const texts = async name => Object.keys(JSON.parse((await archive(name)).get("_locales/pt_BR/messages.json")));
+  const own = key => key.startsWith("moderation_action");
+  for (const name of ["streamerz-tiktok-chrome.zip", "streamerz-tiktok-firefox.zip"]) {
+    const keys = await texts(name);
+    assert.deepEqual(keys.filter(own), [], name);
+    assert.ok(keys.includes("appName") && keys.includes("moderation_heading"), name);
+  }
+  const moderation = await texts("streamerz-moderation-chrome.zip");
+  assert.ok(moderation.length && moderation.every(own));
+});
+
 test("checksums match the folders, and building again gives the same bytes", async () => {
   for (const [name, files] of Object.entries(checksums.builds)) {
     for (const [path, hash] of Object.entries(files)) assert.equal(sha256(await readFile(join(out, name, path))), hash, `${name}/${path}`);

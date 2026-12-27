@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
+import { RELAY_PORT } from "../src/tiktok/protocol.js";
+import { event, plain } from "./helpers/fakes.mjs";
 
 function frame({ pathname, hash = "", search = "", storage = new Map(), referrer = "" }) {
   const messages = [], replaced = [];
@@ -50,6 +52,41 @@ test("offscreen.js ignores null runtime messages", () => {
   });
   vm.runInContext(readFileSync(new URL("../src/tiktok/offscreen.js", import.meta.url), "utf8"), ctx);
   assert.equal(onMsg(null, { id: "ext" }, () => {}), undefined);
+});
+
+test("offscreen.js keeps one port for the relayed live, and opens another when the worker stopped", () => {
+  const origin = "https://www.tiktok.com", posted = [], ports = [];
+  const frameEl = { contentWindow: { postMessage: (m, target) => posted.push({ m, target }) } };
+  let onWindow;
+  const ctx = vm.createContext({
+    document: { createElement: () => frameEl, body: { append() {} } },
+    window: { addEventListener(_, f) { onWindow = f; } },
+    chrome: { runtime: { id: "ext", onMessage: { addListener() {} }, connect({ name }) {
+      const port = { name, sent: [], onMessage: event(), onDisconnect: event(), postMessage(m) { this.sent.push(m); } };
+      ports.push(port);
+      return port;
+    } } },
+    setTimeout, clearTimeout,
+  });
+  vm.runInContext(readFileSync(new URL("../src/tiktok/offscreen.js", import.meta.url), "utf8"), ctx);
+  const push = (data, from = origin) => onWindow({ source: frameEl.contentWindow, origin: from, data: { streamerz: true, push: { op: "relay_frame", data } } });
+  push("AA==", "https://evil.example");
+  assert.equal(ports.length, 0);
+  push("AA==");
+  push("AQ==");
+  assert.equal(ports.length, 1);
+  assert.equal(ports[0].name, RELAY_PORT);
+  assert.deepEqual(ports[0].sent.map(m => m.data), ["AA==", "AQ=="]);
+  // What comes back on it goes to TikTok's frame, with no id: no answer.
+  ports[0].onMessage.emit({ op: "relay_send", data: "Ag==" });
+  assert.deepEqual(plain(posted), [{ m: { streamerz: true, request: { op: "relay_send", data: "Ag==" } }, target: origin }]);
+  ports[0].onDisconnect.emit();
+  push("Aw==");
+  assert.deepEqual(ports[1].sent.map(m => m.data), ["Aw=="]);
+  // Or it stopped and hasn't said so yet.
+  ports[1].postMessage = () => { throw new Error("Attempting to use a disconnected port object"); };
+  push("BA==");
+  assert.deepEqual(ports[2].sent.map(m => m.data), ["BA=="]);
 });
 
 test("frame.js survives malformed rehydration JSON on search and rejects non-extension origins", async () => {
@@ -128,6 +165,22 @@ test("frame.js relays only a TikTok socket, and passes its frames and its end to
   assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).push)), { op: "relay_frame", data: "AP8K" });
   await ask(3, { op: "relay_send", data: "AQI=" });
   assert.deepEqual([...sockets[0].sent[0]], [1, 2]);
+  // Without an id (an ack on the open port) it is sent and nothing is answered.
+  const before = messages.length;
+  await ask(undefined, { op: "relay_send", data: "Aw==" });
+  assert.deepEqual([...sockets[0].sent[1]], [3]);
+  assert.equal(messages.length, before);
+  // A browser without its own base64 gives the same text, for frames of any size.
+  const big = Uint8Array.from({ length: 70000 }, (_, i) => i * 7);
+  const relayed = () => { sockets[0].onmessage({ data: big.slice().buffer }); return messages.at(-1).push.data; };
+  assert.equal(relayed(), Buffer.from(big).toString("base64"));
+  const native = Uint8Array.prototype.toBase64;
+  if (native) {
+    delete Uint8Array.prototype.toBase64;
+    try { assert.equal(relayed(), Buffer.from(big).toString("base64")); } finally {
+      Object.defineProperty(Uint8Array.prototype, "toBase64", { value: native, writable: true, configurable: true });
+    }
+  }
   sockets[0].onclose({ code: 1006 });
   assert.equal(messages.at(-1).push.op, "relay_closed");
 });
