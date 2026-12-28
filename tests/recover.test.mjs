@@ -189,7 +189,7 @@ test("TikTok turned off in Streamerz closes the page and stops trying", async ()
 test("while Streamerz is closed the alarm and the retry timer never both try", async () => {
   const t = worker();
   await opened(t);
-  const quick = () => [...t.state.timers.values()].filter(timer => timer.ms <= 30000).length;
+  const quick = () => [...t.state.timers.values()].filter(timer => [1000, 2000, 5000, 10000, 30000].includes(timer.ms)).length;
   for (let i = 0; i < 6; i++) {
     t.state.sockets.at(-1).onclose();
     assert.equal(quick(), 1, "a retry is waiting");
@@ -199,4 +199,58 @@ test("while Streamerz is closed the alarm and the retry timer never both try", a
     assert.equal(t.state.sockets.length, before + 1);
     assert.equal(quick(), 0, "the alarm's attempt took its place");
   }
+});
+
+async function fire(t, ms) {
+  const [id, timer] = [...t.state.timers].find(([, timer]) => timer.ms === ms);
+  t.state.timers.delete(id);
+  timer.callback();
+  await settle();
+}
+
+for (const fault of ["opening", "waiting for hello", "error without close", "closing", "ping failed"]) {
+  test("the bridge recovers after " + fault, async () => {
+    const t = worker();
+    const socket = await opened(t);
+    if (fault === "error without close") socket.onerror();
+    else if (fault === "ping failed" || fault === "closing") {
+      await say(socket, ack);
+      if (fault === "closing") socket.readyState = 2;
+      else socket.send = () => { throw new Error("closed"); };
+      [...t.state.intervals.values()][0].callback();
+    } else {
+      if (fault === "opening") socket.readyState = 0;
+      await fire(t, 12000);
+    }
+    assert.ok(socket.closed);
+    await fire(t, 1000);
+    const next = t.state.sockets.at(-1);
+    assert.notEqual(next, socket);
+    next.onopen();
+    await say(next, ack);
+    await say(socket, ack);
+    assert.equal(t.bridge.state.raw.connection, "connected");
+    assert.equal(t.state.timers.size, 0);
+    assert.equal(t.state.intervals.size, 1);
+  });
+}
+
+test("a stalled settings read cannot replace the next connection", async () => {
+  const t = worker();
+  const socket = await opened(t);
+  socket.onclose();
+  let release;
+  const get = t.chrome.storage.local.get;
+  t.chrome.storage.local.get = () => new Promise(resolve => { release = resolve; });
+  await fire(t, 1000);
+  await fire(t, 12000);
+  t.chrome.storage.local.get = get;
+  await fire(t, 2000);
+  const next = t.state.sockets.at(-1);
+  next.onopen();
+  await say(next, ack);
+  release(t.state.settings);
+  await settle();
+  assert.equal(t.state.sockets.length, 2);
+  assert.equal(t.bridge.state.raw.connection, "connected");
 });
