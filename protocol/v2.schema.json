@@ -153,6 +153,18 @@
         "page": { "description": "Optional. Names the open TikTok page, for hello.resume.", "type": "string" },
         "status": { "type": "integer" },
         "body": { "type": "string" },
+        "trace": {
+          "description": "Optional, on an answered or failed fetch. For the log: seconds the page was open, milliseconds the request took, the answer's type and size, and the names of headers that ask for a check. Never what was asked or answered.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "page": { "$ref": "#/$defs/count" },
+            "ms": { "$ref": "#/$defs/count" },
+            "type": { "type": "string" },
+            "size": { "$ref": "#/$defs/count" },
+            "check": { "type": "string" }
+          }
+        },
         "cookie": { "type": "string" },
         "ok": { "type": "boolean" },
         "reused": { "type": "boolean" },
