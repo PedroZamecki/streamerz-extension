@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { build } from "../scripts/build.mjs";
 import { unzip, zip } from "../scripts/zip.mjs";
-import { MODERATION_ACCESS } from "../src/tiktok/protocol.js";
 
 let out, checksums;
 before(async () => {
@@ -32,13 +31,13 @@ function referenced(files) {
     const local = target => posix.normalize(posix.join(posix.dirname(path), target));
     if (path.endsWith(".js")) for (const [, target] of text.matchAll(/(?:from|import)\s+"(\.[^"]+)"/g)) wanted.add(local(target));
     if (path.endsWith(".html")) for (const [, target] of text.matchAll(/(?:src|href)="(?!#)([^"]+)"/g)) wanted.add(local(target));
-    for (const [, target] of text.matchAll(/["'](tiktok\/[a-z.]+\.html|moderation\/[a-z]+\.js|popup\/popup\.html)["']/g)) wanted.add(target);
+    for (const [, target] of text.matchAll(/["'](tiktok\/[a-z.]+\.html|popup\/popup\.html)["']/g)) wanted.add(target);
   }
   return [...wanted];
 }
 
-test("the four store ZIPs hold complete packages without the development key", async () => {
-  for (const name of ["streamerz-tiktok-chrome.zip", "streamerz-tiktok-edge.zip", "streamerz-tiktok-firefox.zip", "streamerz-moderation-chrome.zip"]) {
+test("the three store ZIPs hold complete packages without the development key", async () => {
+  for (const name of ["streamerz-tiktok-chrome.zip", "streamerz-tiktok-edge.zip", "streamerz-tiktok-firefox.zip"]) {
     const files = await archive(name);
     assert.ok(files.has("manifest.json"), name);
     assert.equal(manifest(files).key, undefined, name);
@@ -85,33 +84,10 @@ test("the Firefox package is a valid MV2 add-on", async () => {
   assert.ok(files.has("tiktok/background.html"));
 });
 
-test("the unified build asks for moderation access only as optional", async () => {
-  const unified = JSON.parse(await readFile(join(out, "chromium-unified/manifest.json"), "utf8"));
-  assert.deepEqual(unified.optional_permissions, MODERATION_ACCESS.permissions);
-  assert.deepEqual(unified.optional_host_permissions, MODERATION_ACCESS.origins);
-  assert.deepEqual(unified.host_permissions, ["https://*.tiktok.com/*"]);
-  assert.equal(unified.background.service_worker, "tiktok/background.unified.js");
-  for (const path of Object.keys(checksums.builds["chromium-unified"])) await readFile(join(out, "chromium-unified", path));
-  assert.ok(checksums.builds["chromium-unified"]["moderation/page.js"]);
-  assert.equal(checksums.builds["chromium-tiktok"]["moderation/page.js"], undefined);
-});
-
 test("the popup is built with its icons in the page", async () => {
   const page = (await archive("streamerz-tiktok-chrome.zip")).get("popup/popup.html").toString();
   assert.match(page, /<symbol id="i-monitor"/);
   assert.doesNotMatch(page, /<!-- icons -->/);
-});
-
-test("each package has only the texts it can show", async () => {
-  const texts = async name => Object.keys(JSON.parse((await archive(name)).get("_locales/pt_BR/messages.json")));
-  const own = key => key.startsWith("moderation_action");
-  for (const name of ["streamerz-tiktok-chrome.zip", "streamerz-tiktok-firefox.zip"]) {
-    const keys = await texts(name);
-    assert.deepEqual(keys.filter(own), [], name);
-    assert.ok(keys.includes("appName") && keys.includes("moderation_heading"), name);
-  }
-  const moderation = await texts("streamerz-moderation-chrome.zip");
-  assert.ok(moderation.length && moderation.every(own));
 });
 
 test("checksums match the folders, and building again gives the same bytes", async () => {

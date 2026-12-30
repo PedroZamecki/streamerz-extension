@@ -118,6 +118,7 @@
           ]
         },
         "moderation": {
+          "description": "Only from an older Streamerz. Ignored.",
           "anyOf": [
             { "type": "null" },
             { "type": "object", "required": ["twitch", "youtube"], "additionalProperties": false, "properties": { "twitch": { "$ref": "#/$defs/count" }, "youtube": { "$ref": "#/$defs/count" } } }

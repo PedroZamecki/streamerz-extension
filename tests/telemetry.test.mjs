@@ -112,15 +112,15 @@ test("changing the port never sends the saved token to it", async () => {
   assert.equal(popup.snapshot().pendingPort, null);
 });
 
-test("desktop state fills the room, the queue and read-only moderation counts", async () => {
+test("desktop state fills the room, the queue, and an older Streamerz's moderation counts are ignored", async () => {
   const t = worker();
   const socket = await opened(t);
   await say(socket, ack);
-  assert.deepEqual([now(t).roomHandle, now(t).capacity, now(t).moderation], [null, null, null]);
+  assert.deepEqual([now(t).roomHandle, now(t).capacity], [null, null]);
   await say(socket, { op: "desktop_state", room: { handle: "host.one" }, queue: { depth: 20, limit: 20, state: "full" }, moderation: { twitch: 1, youtube: 2 } });
   assert.equal(now(t).roomHandle, "host.one");
   assert.deepEqual(now(t).capacity, { depth: 20, limit: 20, state: "full", nextSendAt: null });
-  assert.equal(now(t).moderation.mode, "readonly");
+  assert.equal("moderation" in now(t), false);
   assert.equal(now(t).events[0].code, "queue.full");
   await say(socket, { op: "desktop_state", room: null });
   assert.equal(now(t).roomHandle, "");
@@ -208,7 +208,7 @@ test("only the packaged popup page may use the port", async () => {
   const other = popupPort(t);
   assert.equal(await other.ask({ type: "__proto__" }), undefined);
   assert.equal(await other.ask({ type: "toString" }), undefined);
-  assert.equal((await other.ask({ type: "moderationEnable", opId: 1, enable: true })).code, "unavailable");
+  assert.equal(await other.ask({ type: "moderationEnable", opId: 1, enable: true }), undefined);
 });
 
 test("open LIVE reuses the exact page and builds it from a validated handle only", async () => {

@@ -19,9 +19,9 @@ test("the ring keeps the newest five, collapsing repeats into a count", () => {
   ring.record("desktop.connected");
   ring.record("desktop.connected");
   assert.deepEqual(ring.entries(), [{ code: "desktop.connected", component: "desktop", at: 3, count: 3 }]);
-  for (const code of ["pairing.saved", "pairing.refused", "account.ready", "queue.full", "moderation.detached", "queue.limited"]) ring.record(code);
+  for (const code of ["pairing.saved", "pairing.refused", "account.ready", "queue.full", "heartbeat.missed", "queue.limited"]) ring.record(code);
   assert.equal(ring.entries().length, RING_SIZE);
-  assert.deepEqual(ring.entries().map(e => e.code), ["queue.limited", "moderation.detached", "queue.full", "account.ready", "pairing.refused"]);
+  assert.deepEqual(ring.entries().map(e => e.code), ["queue.limited", "heartbeat.missed", "queue.full", "account.ready", "pairing.refused"]);
 });
 
 test("anything that is not a known code becomes unknown", () => {
@@ -39,7 +39,6 @@ test("the projection drops every free-form value and unknown field", () => {
       protocolRange: { minimum: secret, maximum: secret }, updateSide: secret, heartbeatMs: secret,
       accountState: secret, accountReason: secret, handle: secret === "secret_handle_name" ? JWT : secret, roomHandle: secret === "secret_handle_name" ? TOKEN : secret,
       capacity: { depth: secret, limit: secret, state: secret, nextSendAt: secret, message: secret },
-      moderation: { mode: "controller", twitch: secret, youtube: secret, tab: secret, title: secret },
       events: [{ code: secret, component: secret, at: secret, count: secret, detail: secret }],
       token: secret, cookie: secret, url: secret, error: secret,
     }));

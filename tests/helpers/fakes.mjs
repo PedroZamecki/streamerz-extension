@@ -16,7 +16,7 @@ export function event() {
   };
 }
 
-export function worker({ moderation, memory = {}, contexts = [] } = {}) {
+export function worker({ memory = {}, contexts = [] } = {}) {
   const state = {
     cookies: [{ name: "sessionid", value: "session" }, { name: "unrelated", value: "private" }],
     contexts, creates: 0, closes: 0, tabs: [], messages: [], rules: [], documents: [], sockets: [],
@@ -68,7 +68,6 @@ export function worker({ moderation, memory = {}, contexts = [] } = {}) {
   const bridge = createBridge({
     ext: chrome,
     WebSocket: Socket,
-    moderation,
     state: createState({ now: () => state.epoch }),
     performance: { now: () => state.clock },
     fetch: async () => ({ ok: true, json: async () => ({ ...(state.fileSettings || state.settings) }) }),
