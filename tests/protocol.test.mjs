@@ -54,3 +54,35 @@ test("a desktop without telemetry gets the same ping as before", async () => {
   assert.equal(t.bridge.state.snapshot().heartbeatMs, null);
   assert.equal(settingsFor(8090).url, socket.url);
 });
+
+test("only a desktop that asks gets browser diagnostics, and only known codes", async () => {
+  const { project, DIAGNOSTICS } = await import("../src/tiktok/state.js");
+  assert.deepEqual(DIAGNOSTICS, schema.$defs.diagnostic.properties.code.enum);
+  for (const code of DIAGNOSTICS) {
+    const event = project({ diagnostic: code, handle: "creator", error: "secret" });
+    assert.deepEqual(event, { op: "diagnostic", code });
+    assert.ok(toDesktop(event));
+  }
+  assert.equal(project({ diagnostic: "secret" }), null);
+  assert.ok(!toDesktop({ op: "diagnostic", code: "page.closed", token: "secret" }));
+  for (const enabled of [false, true]) {
+    const t = worker();
+    const socket = await opened(t);
+    await say(socket, { op: "hello_ack", features: enabled ? ["telemetry", "diagnostics"] : ["telemetry"] });
+    t.state.reply = () => ({ error: "secret", code: "request_failed" });
+    const fetch = { op: "fetch", url: "https://webcast.tiktok.com/webcast/room/chat/?private", init: { method: "POST", body: "secret" } };
+    await say(socket, { id: 1, ...fetch, key: "private" });
+    await say(socket, { id: 2, ...fetch, key: "private" });
+    await say(socket, { id: 3, ...fetch, key: "another" });
+    const reports = socket.sent.map(JSON.parse).filter(m => m.op === "diagnostic");
+    assert.deepEqual(reports.map(m => m.code), enabled ? [
+      "page.opening", "account.loadFailed", "page.failed", "send.recalled", "page.failed", "page.replacing", "page.closed",
+    ] : []);
+    assert.ok(reports.every(toDesktop));
+    assert.equal(t.state.messages.length, 2);
+    socket.onclose();
+    const old = await opened(t);
+    await say(old, { id: 1, op: "page" });
+    assert.ok(!old.sent.map(JSON.parse).some(m => m.op === "diagnostic"));
+  }
+});

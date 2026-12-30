@@ -116,6 +116,7 @@ test("frame.js survives malformed rehydration JSON on search and rejects non-ext
     performance: {
       setResourceTimingBufferSize() {},
       getEntriesByType: () => [{ name: "https://webcast.tiktok.com/webcast/room/?device_id=42&aid=1988" }],
+      now: () => 0,
     },
     setTimeout() {}, Function,
   });
@@ -133,6 +134,37 @@ test("frame.js survives malformed rehydration JSON on search and rejects non-ext
   const reply = messages.find(m => m.m.id === 2);
   assert.equal(reply.m.result.status, 200);
   assert.match(fetched[0], /keyword=creator/);
+});
+
+test("frame.js says how a request went, and never what was asked or answered", async () => {
+  const messages = [], listeners = [];
+  const parent = { postMessage(m) { messages.push(plain(m)); } };
+  let clock = 3480000, answer;
+  const fetch = async () => { clock += 212; return answer(); };
+  vm.runInNewContext(readFileSync(new URL("../src/tiktok/frame.js", import.meta.url), "utf8"), {
+    window: { parent, fetch, addEventListener(type, fn) { if (type === "message") listeners.push(fn); } }, fetch, parent,
+    location: { pathname: "/live/history/center", hash: "", search: "" }, document: { referrer: "", cookie: "" },
+    sessionStorage: { getItem: () => null, setItem() {} }, history: { state: null, replaceState() {} }, URL, URLSearchParams,
+    performance: { setResourceTimingBufferSize() {}, getEntriesByType: () => [], now: () => clock }, setTimeout() {}, Function,
+  });
+  let id = 0;
+  const ask = async () => {
+    await listeners[0]({ source: parent, origin: "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc",
+      data: { streamerz: true, id: ++id, request: { op: "fetch", url: "https://webcast.tiktok.com/webcast/room/chat/?content=secret", init: { method: "POST" } } } });
+    return messages.find(m => m.id === id).result;
+  };
+  answer = () => new Response("", { status: 200, headers: { "content-type": "text/plain", "bdturing-verify": "secret" } });
+  assert.deepEqual(await ask(), { status: 200, body: "", trace: { page: 3480, ms: 212, type: "text/plain", size: 0, check: "bdturing-verify" } });
+  answer = () => new Response("", { headers: { "content-type": "secret", "captcha-secret": "secret" } });
+  assert.deepEqual((await ask()).trace, { page: 3480, ms: 212, type: "other", size: 0, check: "verification" });
+  // TikTok's wrapper gave nothing back: said in words, not as a TypeError.
+  answer = () => undefined;
+  assert.deepEqual(await ask(), { error: "TikTok's page gave no answer", code: "request_failed", trace: { page: 3480, ms: 212 } });
+  answer = () => { throw new TypeError("Failed to fetch"); };
+  const failed = await ask();
+  assert.equal(failed.code, "request_failed");
+  assert.equal(failed.error, "Failed to fetch");
+  assert.ok(!JSON.stringify(messages).includes("secret"));
 });
 
 test("frame.js relays only a TikTok socket, and passes its frames and its end to the extension", async () => {

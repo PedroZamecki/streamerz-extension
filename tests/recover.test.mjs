@@ -133,6 +133,17 @@ test("one failed request keeps the page, a second in a row replaces it", async (
   assert.equal(t.state.contexts.length, 0);
 });
 
+// Streamerz reads the page's details again after each failure: that alone never proved the page works.
+test("a page that fails every message is replaced, though it still says which device it is", async () => {
+  const { t, socket } = await ready();
+  t.state.reply = m => m.request.op === "page" ? { params: { device_id: "42" } } : { error: "Failed to fetch", code: "request_failed" };
+  await say(socket, { id: 3, ...CHAT, key: "m1" });
+  await say(socket, { id: 4, op: "page" });
+  assert.equal(t.state.contexts.length, 1);
+  await say(socket, { id: 5, ...CHAT, key: "m2" });
+  assert.equal(t.state.contexts.length, 0);
+});
+
 test("two missed heartbeats reconnect", async () => {
   const { t, socket } = await ready();
   const beat = [...t.state.intervals.values()].at(-1).callback;
