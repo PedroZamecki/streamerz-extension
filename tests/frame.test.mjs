@@ -155,6 +155,8 @@ test("frame.js says how a request went, and never what was asked or answered", a
   };
   answer = () => new Response("", { status: 200, headers: { "content-type": "text/plain", "bdturing-verify": "secret" } });
   assert.deepEqual(await ask(), { status: 200, body: "", trace: { page: 3480, ms: 212, type: "text/plain", size: 0, check: "bdturing-verify" } });
+  answer = () => new Response("", { headers: { "content-type": "secret", "captcha-secret": "secret" } });
+  assert.deepEqual((await ask()).trace, { page: 3480, ms: 212, type: "other", size: 0, check: "verification" });
   // TikTok's wrapper gave nothing back: said in words, not as a TypeError.
   answer = () => undefined;
   assert.deepEqual(await ask(), { error: "TikTok's page gave no answer", code: "request_failed", trace: { page: 3480, ms: 212 } });

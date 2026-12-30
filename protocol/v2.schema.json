@@ -19,6 +19,7 @@
         { "$ref": "#/$defs/hello" },
         { "$ref": "#/$defs/ping" },
         { "$ref": "#/$defs/sessionChanged" },
+        { "$ref": "#/$defs/diagnostic" },
         { "$ref": "#/$defs/relayFrame" },
         { "$ref": "#/$defs/relayClosed" },
         { "$ref": "#/$defs/response" }
@@ -193,6 +194,22 @@
       "required": ["op"],
       "additionalProperties": false,
       "properties": { "op": { "const": "relay_closed" }, "reason": { "type": "string" } }
+    },
+    "diagnostic": {
+      "description": "Only after both sides announce diagnostics. A change in the browser, without any account or request data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "code"],
+      "properties": {
+        "op": { "const": "diagnostic" },
+        "code": { "enum": [
+          "page.opening", "page.restored", "page.idle", "page.closed",
+          "page.unreachable", "page.failed", "page.replacing", "account.ready",
+          "account.loadFailed", "account.loginRequired", "account.sessionChanged", "heartbeat.missed",
+          "heartbeat.recovered", "relay.opened", "relay.closed", "send.pending",
+          "send.recalled", "send.unknown", "send.recordFailed"
+        ] }
+      }
     },
     "sessionChanged": {
       "type": "object",

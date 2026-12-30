@@ -16,7 +16,7 @@ Opening the popup only reads. Nothing connects, signs in or opens a tab until yo
 
 - The extension talks only to Streamerz on this computer (`127.0.0.1`, `localhost` or `[::1]`) and to TikTok.
 - The pairing token stays in the extension's storage and is never sent to another port than the one it was issued for.
-- Diagnostics live in memory and hold fixed event codes only: no token, cookie, handle, address or error text.
+- Popup diagnostics live in memory. When both sides support diagnostics, the extension also reports page changes, account state, missed heartbeats, the live connection and saved send results to the local Streamerz log. These events carry fixed codes only. They contain no token, cookie, handle, address, chat or error text.
 - No analytics, no remote code, no third-party requests.
 
 ## Build
