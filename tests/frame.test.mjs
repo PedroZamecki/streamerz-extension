@@ -6,13 +6,13 @@ import { readFileSync } from "node:fs";
 import { RELAY_PORT } from "../src/tiktok/protocol.js";
 import { event, plain } from "./helpers/fakes.mjs";
 
-function frame({ pathname, hash = "", search = "", storage = new Map(), referrer = "" }) {
+function frame({ pathname, hash = "", search = "", storage = new Map(), referrer = "", ancestorOrigins }) {
   const messages = [], replaced = [];
   const parent = { postMessage(m, origin) { messages.push({ m, origin }); } };
   const sessionStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
   const history = { state: null, replaceState(_, __, url) { replaced.push(url); } };
   vm.runInNewContext(readFileSync(new URL("../src/tiktok/frame.js", import.meta.url), "utf8"), {
-    window: { parent, addEventListener() {}, fetch() {} }, parent, location: { pathname, hash, search }, document: { referrer },
+    window: { parent, addEventListener() {}, fetch() {} }, parent, location: { pathname, hash, search, ancestorOrigins }, document: { referrer },
     sessionStorage, history, URL, URLSearchParams, performance: { setResourceTimingBufferSize() {}, getEntriesByType: () => [] },
     setTimeout() {}, Function,
   });
@@ -40,6 +40,18 @@ test("Firefox's frame answers its own moz-extension page after TikTok's login re
   assert.equal(forged.messages[0].origin, "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc");
 });
 
+
+test("the frame answers a store's copy of the extension, whose id is not the local one", () => {
+  // Chromium's referrer is empty in the hidden page: the answer went to the local id, and TikTok never loaded.
+  const store = "chrome-extension://anckdakmhognoancpeefjlgicihplcjc";
+  const first = frame({ pathname: "/live/history/center", ancestorOrigins: [store] });
+  assert.equal(first.storage.get("streamerz-parent"), store);
+  const login = frame({ pathname: "/login", referrer: "https://www.tiktok.com/live/history/center", ancestorOrigins: [store] });
+  assert.equal(login.messages[0].origin, store);
+  // Only an extension's origin is ever taken.
+  const forged = frame({ pathname: "/login", ancestorOrigins: ["https://evil.example"] });
+  assert.equal(forged.messages[0].origin, "chrome-extension://lhijoeeghjcohapolkfkacipklhbnecc");
+});
 
 test("offscreen.js ignores null runtime messages", () => {
   let onMsg;
