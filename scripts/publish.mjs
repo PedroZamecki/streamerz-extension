@@ -241,7 +241,7 @@ async function main(argv, env) {
     const zipPath = store => join(dist, `streamerz-tiktok-${store}.zip`);
     for (const store of selected) results.push(await publisher.run(store, "publish", await readFile(zipPath(store)), version));
     if (!argv.includes("--no-release")) {
-      let files = STORES.map(zipPath).concat(["streamerz-moderation-chrome.zip", "streamerz-bridge-chromium.zip",
+      let files = STORES.map(zipPath).concat(["streamerz-bridge-chromium.zip",
         "streamerz-bridge-firefox.zip", "manifest-checksums.json"].map(name => join(dist, name)));
       if (results.some(r => r.store === "firefox" && r.ok && !r.skipped)) {
         try {

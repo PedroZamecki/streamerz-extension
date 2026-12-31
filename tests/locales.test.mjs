@@ -7,8 +7,8 @@ import { checkCatalogs } from "../scripts/lint.mjs";
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const en = JSON.parse(read("_locales/en/messages.json"));
 const pt = JSON.parse(read("_locales/pt_BR/messages.json"));
-// Where messages are looked up: the popup, the moderation scripts and the manifests.
-const sources = ["popup", "moderation", "tiktok"].flatMap(dir =>
+// Where messages are looked up: the popup and the manifests.
+const sources = ["popup", "tiktok"].flatMap(dir =>
   readdirSync(new URL(`../src/${dir}/`, import.meta.url))
     .filter(name => (dir === "tiktok" ? /^manifest\..*json$/ : /\.(js|html|json)$/).test(name))
     .map(name => read(`src/${dir}/${name}`))).join("\n");
@@ -27,7 +27,7 @@ test("Portuguese has every English message with the same placeholders, and nothi
 
 test("every message the code asks for exists", () => {
   const wanted = new Set();
-  const families = "status|desktop|port|pairing|heartbeat|mismatch|tiktok|account|room|queue|moderation|diagnostics|result|component|event";
+  const families = "status|desktop|port|pairing|heartbeat|mismatch|tiktok|account|room|queue|diagnostics|result|component|event";
   for (const [, key] of sources.matchAll(new RegExp(`(?:["']|__MSG_)((?:${families})_[A-Za-z]+(?:_[A-Za-z]+)?)(?:["']|__)`, "g"))) wanted.add(key);
   for (const state of ACCOUNT_STATES) wanted.add("account_" + state);
   for (const state of PAIRINGS) wanted.add("pairing_" + state);
@@ -45,7 +45,7 @@ test("the design's Portuguese wording is kept", () => {
     status_connected: "Conectado", status_connecting: "Conectando", status_disconnected: "Desconectado",
     status_mismatch: "Versões incompatíveis", mismatch_updateStreamerz: "Atualize o Streamerz", mismatch_updateExtension: "Atualize a extensão",
     pairing_notPaired: "Sem pareamento", account_loginRequired: "Login necessário", account_notActive: "Inativo",
-    tiktok_open: "Abrir TikTok LIVE", moderation_heading: "Ponte de moderação", diagnostics_copy: "Copiar diagnóstico",
+    tiktok_open: "Abrir TikTok LIVE", diagnostics_copy: "Copiar diagnóstico",
     diagnostics_empty: "Nenhum evento recente",
   };
   for (const [key, message] of Object.entries(expected)) assert.equal(pt[key].message, message, key);

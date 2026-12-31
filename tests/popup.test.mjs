@@ -80,18 +80,6 @@ test("queue shows a meter only with a real bound", () => {
   assert.deepEqual([say(depth.line), depth.meter, say(depth.state)], ["Queue 2", null, "Rate limited"]);
 });
 
-test("moderation is omitted, read-only or a switch, and never counts a failed read as zero", () => {
-  assert.equal(model.moderation(base), null);
-  const readonly = model.moderation(snapshot({ moderation: { mode: "readonly", twitch: 1, youtube: 0, available: true } }));
-  assert.deepEqual([readonly.controller, say(readonly.hint), say(readonly.twitch)], [false, "Manage in Streamerz", "Twitch 1"]);
-  const module = patch => model.moderation(snapshot({ moderation: { mode: "controller", enabled: true, available: true, twitch: 0, youtube: 0, connecting: 0, tab: "eligible", ...patch } }));
-  assert.deepEqual([module({}).attach, module({}).detach], [true, false]);
-  assert.deepEqual([module({ tab: "attached" }).attach, module({ tab: "attached" }).detach], [false, true]);
-  assert.match(say(module({ tab: "unsupported" }).hint), /YouTube live chat popout/);
-  assert.deepEqual([module({ enabled: false }).attach, module({ enabled: false }).detach], [false, false]);
-  assert.equal(say(module({ available: false }).youtube), "YouTube unavailable");
-});
-
 test("ports are whole numbers from 1 to 65535", () => {
   for (const [input, expected] of [["1", 1], [" 8090 ", 8090], ["65535", 65535], [8080, 8080]]) assert.equal(validPort(input), expected);
   for (const input of ["0", "65536", "99999", "-1", "80.5", "0x50", "8e3", "", " ", "12 3", null, undefined, NaN, 1.5]) {

@@ -66,7 +66,7 @@ export async function lint(root = ROOT) {
     if (!TEXT.test(path)) continue;
     problems.push(...checkText(path, await readFile(full, "utf8")));
   }
-  for (const path of ["src/tiktok/manifest.chromium.json", "src/tiktok/manifest.firefox.json", "src/moderation/manifest.json"]) {
+  for (const path of ["src/tiktok/manifest.chromium.json", "src/tiktok/manifest.firefox.json"]) {
     problems.push(...checkManifest(path, await readJson(path)));
   }
   problems.push(...checkCatalogs(await readJson("_locales/en/messages.json"), await readJson("_locales/pt_BR/messages.json"), "pt_BR"));
